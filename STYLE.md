@@ -254,6 +254,8 @@ O de verdade é `servidor/telas/painel.html`; o que o servidor entrega está em 
   mostra a resposta de cada um na própria linha por 1 minuto. Desligado pelo dono não conta como aviso. A ordem só muda na configuração.
 - [x] Trocar capa: botão no disco e na música. Vale para o disco todo ou só para uma, pelo iTunes ou por foto, com a capa escolhida à vista antes de salvar.
 - [x] Backup em Saúde: fazer, baixar e restaurar com confirmação. Sem "Enviar backup": o arquivo vai na pasta `dados/backups` (ver `BACKUP.md`).
+- [x] Saúde diz a rotina da madrugada embaixo da cota: o horário, a regra do dia e o que saiu na última noite. Na fila, "De madrugada, faltam N músicas" (luz boa); "Parado, cota baixa" (luz de atenção).
+- [x] Palpite pela ordem da playlist em "Sem nome": mesmo desenho do palpite pela letra, com o motivo escrito. No histórico: "Pela playlist".
 - [ ] Ainda não aparecem: gasto da API, disco para confirmar e foto em "Sem nome".
 - [x] Curiosidades na página da música: texto, link da fonte, "Ver o trecho da página" fechado e Apagar, sem confirmação porque há Desfazer.
 

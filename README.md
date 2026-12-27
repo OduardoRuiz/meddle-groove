@@ -59,7 +59,7 @@ só o texto. No fim o som é apagado; sem nome, sobra um trecho de 20 segundos p
 | `previa/` | desenho das telas (`index.html`) e do painel (`painel.html`), com músicas inventadas. Abra no navegador |
 | `testes/` | os testes de viabilidade e, em `testes/servidor`, os testes do servidor. `testes/tela/simula.py` mostra as telas sem música tocando |
 | `catalogo/` | ferramentas para catalogar os discos |
-| `utilidades/` | `playlists.py` monta, no Spotify, uma playlist com os discos do catálogo, para tocar perto do microfone e a biblioteca aprender |
+| `utilidades/` | `playlists.py` monta, no Spotify, uma playlist com os discos do catálogo, para tocar perto do microfone e a biblioteca aprender. `ligar.py` mantém o servidor e o ajudante ligados no PC |
 | `STYLE.md` | guia visual e o formato das mensagens entre servidor e telas |
 | `BACKUP.md` | o que o backup automático guarda, como levar as cópias para outro lugar e como restaurar |
 
