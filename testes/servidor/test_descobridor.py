@@ -98,6 +98,11 @@ class TesteEscutaGuarda(Base):
         await self.tocar(musica(40), silencio(3), musica(50), silencio(12))
         self.conferir((0, 93, None, False))
 
+    async def test_pausa_curta_depois_de_um_minuto_nao_divide(self):
+        self.preparar(lambda t: None)
+        await self.tocar(musica(95), silencio(1.8), musica(92), silencio(12))      # "Cabeçalho", no teste do dono
+        self.conferir((0, 189, None, False))
+
     async def test_duas_faixas_sao_duas(self):
         self.preparar(lambda t: None)
         await self.tocar(musica(80), silencio(3), musica(90), silencio(12))

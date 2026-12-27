@@ -25,6 +25,7 @@ TRECHO_MAXIMO = 600  # música muito longa é aprendida em partes, antes de o so
 ACABOU = 10          # segundos além da duração conhecida para tirar a música da tela
 ESPERA_MAXIMA = 300  # som que ninguém conhece: as consultas vão rareando até este intervalo
 MISTERIO = 60        # segundos que um som desconhecido precisa tocar para ser guardado sem nome
+PAUSA_MISTERIO = 2.5 # silêncio que separa dois sons desconhecidos: música também tem parada de 1,5 s no meio
 ANTERIOR = 900       # a música anterior só é pista se tocou há menos que isso
 
 
@@ -63,7 +64,7 @@ class Escuta:
                 self._calado_desde = hora if self._calado_desde is None else self._calado_desde
                 continue
             if self._som_desde is None or (self._calado_desde is not None and hora - self._calado_desde >= PAUSA):
-                self._pausa_no_misterio(self._calado_desde)
+                self._pausa_no_misterio(self._calado_desde, hora)
                 self._som_desde = hora       # faixa nova, ou a mesma depois de uma parada
                 self._proxima = 0.0
                 self._nao_sei = self._insistiu = 0
@@ -206,9 +207,9 @@ class Escuta:
     def _comecar_misterio(self, desde, guardado=False):
         self._misterio = dict(desde=desde, perguntas=0, shazam=False, guardado=guardado)
 
-    def _pausa_no_misterio(self, calado_desde):
+    def _pausa_no_misterio(self, calado_desde, voltou):
         """Uma pausa separa faixas, mas só depois de 1 minuto: antes disso pode ser uma parada no meio da música."""
-        if self._misterio and calado_desde and calado_desde - self._misterio["desde"] >= MISTERIO:
+        if self._misterio and calado_desde and voltou - calado_desde >= PAUSA_MISTERIO and calado_desde - self._misterio["desde"] >= MISTERIO:
             self._fechar_misterio(calado_desde)
 
     def _fechar_misterio(self, fim):
