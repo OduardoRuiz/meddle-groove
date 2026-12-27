@@ -25,6 +25,7 @@ class Biblioteca:
     def __init__(self, programa, pasta, banco, combinacoes=5):
         self.programa, self.pasta, self.banco, self.combinacoes = str(programa), Path(pasta), banco, combinacoes
         self.pasta.mkdir(parents=True, exist_ok=True)
+        self.pista = None
 
     async def _rodar(self, comando, valor, amostras, com_calma=False):
         chamada, extra = [self.programa, comando, str(self.pasta), str(valor)], {}
@@ -54,10 +55,14 @@ class Biblioteca:
         return sorted(achadas, key=lambda c: -c[1])
 
     async def reconhecer(self, som):
+        self.pista = pista = None
         for id_, _nota, _acertos, posicao, velocidade in await self.candidatas(som):
             i = self.banco.impressao(id_)
             if i and i["musica_id"]:   # o Olaf pode conhecer impressões sem nome ou que já não existem aqui
                 return Resultado(self.nome, i["inicio"] + i["velocidade"] * posicao, i["velocidade"] * velocidade, musica_id=i["musica_id"])
+            if i and pista is None:
+                pista = (id_, posicao, velocidade)
+        self.pista = pista
         return None
 
     async def guardar(self, impressao_id, amostras):

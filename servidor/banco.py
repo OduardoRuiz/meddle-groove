@@ -53,6 +53,14 @@ ALTER TABLE musica ADD COLUMN letra_buscada_em REAL;
 """, """
 ALTER TABLE musica ADD COLUMN capa_url TEXT;  -- para tentar de novo sem perguntar outra vez que música é
 ALTER TABLE impressao ADD COLUMN pronta INTEGER NOT NULL DEFAULT 1;  -- 0 enquanto o Olaf ainda está gravando
+""", """
+ALTER TABLE sem_nome ADD COLUMN situacao TEXT NOT NULL DEFAULT 'procurando' CHECK (situacao IN ('procurando', 'do_dono'));
+ALTER TABLE sem_nome ADD COLUMN som TEXT;                                  -- o som inteiro, só enquanto procura
+ALTER TABLE sem_nome ADD COLUMN falta_shazam INTEGER NOT NULL DEFAULT 0;   -- o Shazam estava fora do ar quando ela tocou
+ALTER TABLE sem_nome ADD COLUMN palpite TEXT;                              -- em JSON: artista, titulo e motivo
+ALTER TABLE sem_nome ADD COLUMN falhas INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sem_nome ADD COLUMN proxima REAL NOT NULL DEFAULT 0;           -- hora da próxima tentativa
+CREATE INDEX sem_nome_impressao ON sem_nome (impressao_id);
 """]
 SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
 CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)
@@ -219,6 +227,51 @@ class Banco:
         """None se a impressão não tem nome ou não existe neste banco."""
         i = self._um("SELECT musica_id FROM impressao WHERE id = ?", impressao_id)
         return i and i["musica_id"]
+
+    # --- músicas sem nome ---
+    def criar_sem_nome(self, ouvida_em, tocou, som, anterior_id=None, falta_shazam=False):
+        with self.c:
+            id_ = self.c.execute("INSERT INTO sem_nome (ouvida_em, tocou, som, anterior_id, falta_shazam) VALUES (?,?,?,?,?)",
+                                 (ouvida_em, tocou, som, anterior_id, int(falta_shazam))).lastrowid
+            self.c.execute("INSERT INTO historico (sem_nome_id, inicio, tocou) VALUES (?,?,?)", (id_, ouvida_em, tocou))
+        return id_
+
+    def sem_nome(self, id_):
+        return self._um("SELECT * FROM sem_nome WHERE id = ?", id_)
+
+    def sem_nome_da_impressao(self, impressao_id):
+        return self._um("SELECT * FROM sem_nome WHERE impressao_id = ?", impressao_id)
+
+    def proxima_sem_nome(self, agora):
+        return self._um("SELECT * FROM sem_nome WHERE situacao = 'procurando' AND proxima <= ? ORDER BY proxima, id LIMIT 1", agora)
+
+    def mudar_sem_nome(self, id_, **campos):
+        if sobra := set(campos) - {"impressao_id", "transcricao", "trecho", "situacao", "som", "falta_shazam", "palpite", "falhas", "proxima"}:
+            raise TypeError(f"campos desconhecidos: {sorted(sobra)}")
+        with self.c:
+            self.c.execute(f"UPDATE sem_nome SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ?", (*campos.values(), id_))
+
+    def juntar_sem_nome(self, repetida, outra):
+        """É a mesma música sem nome, que tocou de novo: fica uma só, com as duas vezes no histórico."""
+        with self.c:
+            self.c.execute("UPDATE historico SET sem_nome_id = ? WHERE sem_nome_id = ?", (outra, repetida))
+            self.c.execute("DELETE FROM sem_nome WHERE id = ?", (repetida,))
+
+    def dar_nome(self, sem_nome_id, musica_id, inicio=0.0):
+        """inicio: ponto da música em que o som guardado começa. O histórico passa para a música antes de a linha sair daqui."""
+        with self.c:
+            self.c.execute("UPDATE impressao SET musica_id = ?, inicio = ? WHERE id = (SELECT impressao_id FROM sem_nome WHERE id = ?)",
+                           (musica_id, inicio, sem_nome_id))
+            self.c.execute("UPDATE historico SET musica_id = ?, sem_nome_id = NULL WHERE sem_nome_id = ?", (musica_id, sem_nome_id))
+            self.c.execute("DELETE FROM sem_nome WHERE id = ?", (sem_nome_id,))
+
+    def letras(self):
+        """{id da música: letra inteira}, das que têm letra confirmada."""
+        saida = {}
+        for v in self.c.execute("SELECT v.musica_id, v.original FROM verso v JOIN musica m ON m.id = v.musica_id "
+                                "WHERE m.letra IN ('ok', 'sem_tempo') ORDER BY v.musica_id, v.numero"):
+            saida.setdefault(v["musica_id"], []).append(v["original"])
+        return {id_: "\n".join(versos) for id_, versos in saida.items()}
 
     # --- histórico ---
     def tocou(self, musica_id, inicio, tocou, quem):

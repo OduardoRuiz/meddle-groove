@@ -6,6 +6,7 @@ Um serviço novo é um arquivo nesta pasta com uma classe que tenha:
     ritmo                      opcional: segundos, no mínimo, entre duas consultas
     limite                     opcional: segundos para desistir da resposta
     async fechar()             opcional: chamado ao desligar
+    pista                      opcional: (impressão, posição, velocidade) quando reconheceu um som que ainda não tem nome
 """
 import asyncio
 import logging
@@ -53,6 +54,7 @@ class Servicos:
         # sobre a última consulta sem resposta:
         self.todos_responderam = False   # todos disseram "não sei"
         self.nao_sabem = set()           # quem disse "não sei"
+        self.pista = None                # som sem nome que já tocou aqui: (impressão, posição, velocidade)
         self.volta_em = None             # hora em que fica livre quem funciona e só está no intervalo entre consultas
         self._estado = {s.nome: dict(estado="ok", desde=relogio(), ate=0.0, vez=0.0, motivo="") for s in self.lista}
 
@@ -72,7 +74,7 @@ class Servicos:
 
     async def reconhecer(self, som):
         """O primeiro que souber responde. Um serviço com defeito não derruba os outros."""
-        self.todos_responderam, self.nao_sabem, self.volta_em = False, set(), None
+        self.todos_responderam, self.nao_sabem, self.volta_em, self.pista = False, set(), None, None
         for s in self.lista:
             if not self._livre(s):
                 e = self._estado[s.nome]
@@ -92,8 +94,19 @@ class Servicos:
                 if r is not None:
                     return r
                 self.nao_sabem.add(s.nome)
+                self.pista = getattr(s, "pista", None) or self.pista
         self.todos_responderam = bool(self.lista) and len(self.nao_sabem) == len(self.lista)
         return None
+
+    async def consultar(self, nome, som):
+        """Pergunta a um só, fora da vez da escuta. (respondeu, Resultado ou None)."""
+        s = next((s for s in self.lista if s.nome == nome), None)
+        if s is None or not self._livre(s):
+            return False, None
+        so_ele = Servicos([s], [nome], self.limite, self.relogio)
+        so_ele._estado = self._estado
+        r = await so_ele.reconhecer(som)
+        return bool(r) or nome in so_ele.nao_sabem, r
 
     async def fechar(self):
         for s in self.lista:

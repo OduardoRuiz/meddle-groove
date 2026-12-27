@@ -8,10 +8,11 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from .letras import escolher, ler_lrc, titulo_base
+from .letras import escolher, ler_lrc, simples, titulo_base
 
 log = logging.getLogger(__name__)
 LRCLIB = "https://lrclib.net/api/search"
+ITUNES = "https://itunes.apple.com/search"
 QUEM = {"User-Agent": "leitor-de-letras/0.1"}
 INTERVALO = 3                     # a LRCLIB bloqueia quem pede rápido demais
 DE_NOVO = 7 * 24 * 3600           # letra que não existia: procurar outra vez depois de uma semana
@@ -109,6 +110,23 @@ class Busca:
             if codigo != 200:
                 raise OSError(f"LRCLIB respondeu {codigo}")
             return json.loads(dados)
+
+    async def letra_de(self, titulo, artista):
+        """A letra que a LRCLIB tem com esse nome: (versos com tempo, letra corrida), ou None."""
+        achada = escolher(await self._procurar(titulo_base(titulo), artista), titulo, artista)
+        if not achada or not (achada.get("syncedLyrics") or achada.get("plainLyrics")):
+            return None
+        versos = ler_lrc(achada.get("syncedLyrics") or "", achada["duration"])
+        return versos, achada.get("plainLyrics") or "\n".join(v["original"] for v in versos)
+
+    async def capa_de(self, titulo, artista):
+        """(endereço da capa, disco, ano) no iTunes. Tudo None se ele não tiver exatamente esta música."""
+        codigo, dados = await self.pegar(ITUNES, {"term": f"{artista} {titulo_base(titulo)}", "entity": "song", "limit": "10", "country": "BR"})
+        for c in json.loads(dados).get("results", []) if codigo == 200 else []:
+            if simples(c.get("artistName")) == simples(artista) and simples(titulo_base(c.get("trackName") or "")) == simples(titulo_base(titulo)):
+                url, ano = c.get("artworkUrl100"), (c.get("releaseDate") or "")[:4]
+                return url and url.replace("100x100", "400x400"), c.get("collectionName"), int(ano) if ano.isdigit() else None
+        return None, None, None
 
     async def fechar(self):
         tarefas = list(self._em_curso.values())

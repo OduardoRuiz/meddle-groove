@@ -27,7 +27,8 @@ leitura lenta do cartão: ver `testes/olaf_caixa`.
 ## Rodar o que já existe
 Por enquanto o servidor ouve pelo microfone do computador, reconhece pelo Shazam, busca a capa e a letra ([LRCLIB](https://lrclib.net)) e
 acende o verso certo numa tela provisória. O que toca é aprendido e, na segunda vez, reconhecido sem internet.
-Precisa de Python 3.12 ou mais novo. O som fica só na memória: para o Shazam vai uma impressão dele, nunca o áudio.
+Precisa de Python 3.12 ou mais novo. O áudio nunca sai do computador: para o Shazam vai só uma impressão dele.
+Normalmente ele fica só na memória; a exceção é a música que ninguém reconhece, logo abaixo.
 
 ```
 python -m venv .venv
@@ -36,7 +37,13 @@ python -m venv .venv
 .venv/Scripts/python -m unittest discover -s testes/servidor -t .
 ```
 
-A biblioteca que aprende precisa do programa `meddle_olaf`, compilado por `servidor/olaf/compilar.sh`. Sem ele, o resto funciona.
+A biblioteca que aprende precisa do programa `meddle_olaf`, compilado por `servidor/olaf/compilar.sh`. Sem ele, o reconhecimento pelo Shazam continua, mas nada é aprendido
+nem guardado.
+
+**Música que ninguém reconhece:** se tocar por mais de 1 minuto e não for claramente conversa, o som é guardado em disco enquanto o servidor tenta descobrir
+o nome. O Whisper transcreve trechos, o Gemini (pelo `agy`) procura a letra na internet, e o nome só é aceito se a letra bater. Para o Google vai
+só o texto. No fim o som é apagado; sem nome, sobra um trecho de 20 segundos para ouvir. O Whisper e o `agy` são opcionais: ver `[letra]` em
+`configuracao.exemplo.toml`.
 
 ## Pastas
 | Pasta | O que tem |

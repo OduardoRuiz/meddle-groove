@@ -13,6 +13,11 @@ volume_minimo = -45.0    # em dB. Abaixo disso é silêncio. O volume de agora a
 [biblioteca]
 combinacoes = 5          # 2 na TV Box: consulta bem mais rápida e quase igual
 
+[letra]                  # descobrir pela letra a música que ninguém reconhece. Vazio: procura nos lugares de costume
+whisper = ""             # o Python que tem o faster-whisper
+modelo = ""              # pasta do modelo large-v3-turbo
+agy = ""                 # o programa do Gemini que pesquisa na internet
+
 [reconhecimento]
 # Quem é consultado, e em que ordem. Tirar um nome da lista desliga aquele serviço.
 ordem = ["biblioteca", "shazam", "letra"]

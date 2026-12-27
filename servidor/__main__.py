@@ -9,6 +9,7 @@ from .aprendiz import Aprendiz
 from .banco import Banco
 from .busca import Busca
 from .canal import Canal
+from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
 from .ouvido import Microfone, Ouvido
 from .servicos import Servicos
@@ -28,14 +29,17 @@ def main():
     aprendiz = biblioteca and Aprendiz(biblioteca, banco)
     if not biblioteca:
         logging.warning("sem a biblioteca: falta compilar o meddle_olaf (servidor/olaf/compilar.sh)")
-    servicos = Servicos([s for s in (biblioteca, Shazam()) if s], c["reconhecimento"]["ordem"])  # a letra entra na próxima etapa
+    servicos = Servicos([s for s in (biblioteca, Shazam()) if s], c["reconhecimento"]["ordem"])
     canal, ouvido = Canal(), Ouvido()
     busca = Busca(banco, canal, dados / "capas")
+    descobridor = biblioteca and Descobridor(banco, biblioteca, servicos, busca, dados / "sem_nome", *(
+        (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"], dados)) if "letra" in c["reconhecimento"]["ordem"] else (None, None)))
     microfone = Microfone(ouvido, c["microfone"]["nome"])
-    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: microfone.ligado, busca, aprendiz)
-    tarefas = [microfone.rodar, escuta.rodar, *([aprendiz.rodar] if aprendiz else [])] if c["microfone"]["ligado"] else []
+    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: microfone.ligado, busca, aprendiz, descobridor)
+    tarefas = [microfone.rodar, escuta.rodar, *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])] if c["microfone"]["ligado"] else []
     try:
-        web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, ao_fechar=[busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
+        web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor,
+                          ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:
         banco.fechar()

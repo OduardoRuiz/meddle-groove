@@ -11,7 +11,7 @@ TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
 
 
-def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=()):
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None):
     """tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
     pasta_capas = Path(pasta_capas)
     pasta_capas.mkdir(parents=True, exist_ok=True)
@@ -34,10 +34,14 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         return resposta
 
     async def saude(_):
+        lista = servicos.saude()
+        if descobridor:      # "letra" não está em Servicos: ela leva minutos e trabalha em segundo plano
+            lista = [descobridor.saude() | {"ordem": s["ordem"]} if s["nome"] == "letra" else s for s in lista]
+        conta = dict(banco.c.execute("SELECT situacao, count(*) FROM sem_nome GROUP BY situacao").fetchall())
         return web.json_response({
             "ligado_ha": round(time.time() - ligado_em), "telas": canal.telas, "estado": canal.estado["estado"],
             "microfone": canal.estado["microfone"], "volume": escuta.volume() if escuta else None,
-            "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "servicos": servicos.saude()})
+            "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "sem_nome": {"procurando": conta.get("procurando", 0), "esperando_o_dono": conta.get("do_dono", 0)}, "servicos": lista})
 
     async def ao_desligar(_):
         canal.fechar()

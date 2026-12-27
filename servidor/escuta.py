@@ -24,13 +24,17 @@ CONFERIR = 30        # de quanto em quanto tempo conferir a posição
 TRECHO_MAXIMO = 600  # música muito longa é aprendida em partes, antes de o som sair da memória
 ACABOU = 10          # segundos além da duração conhecida para tirar a música da tela
 ESPERA_MAXIMA = 300  # som que ninguém conhece: as consultas vão rareando até este intervalo
+MISTERIO = 60        # segundos que um som desconhecido precisa tocar para ser guardado sem nome
+ANTERIOR = 900       # a música anterior só é pista se tocou há menos que isso
 
 
 class Escuta:
-    def __init__(self, ouvido, servicos, banco, canal, volume_minimo=-45.0, microfone=lambda: True, busca=None, aprendiz=None):
+    def __init__(self, ouvido, servicos, banco, canal, volume_minimo=-45.0, microfone=lambda: True, busca=None, aprendiz=None, descobridor=None):
         self.ouvido, self.servicos, self.banco, self.canal = ouvido, servicos, banco, canal
         self.volume_minimo, self.microfone, self.busca = volume_minimo, microfone, busca
-        self.aprendiz = aprendiz
+        self.aprendiz, self.descobridor = aprendiz, descobridor
+        self._misterio = None      # som ainda sem dono: desde (hora), perguntas (sem resposta), shazam (se ele respondeu) e guardado
+        self._anterior = (None, 0.0)   # última música reconhecida e até quando tocou
         self._visto = None         # hora até onde o som já foi olhado
         self._som_desde = None     # começo do som atual, depois da última pausa
         self._calado_desde = None
@@ -49,6 +53,7 @@ class Escuta:
         agora = self.ouvido.agora
         novo = agora - self._visto if self._visto is not None else 0.0
         if self._visto is None or novo < 0 or novo > 20:  # começou agora ou houve falha no som
+            self._fechar_misterio(self._visto or 0.0)
             self._som_desde, self._calado_desde, novo = None, None, min(1.0, len(self.ouvido.ultimos(1).amostras) / TAXA)
         som = self.ouvido.ultimos(round(novo * TAXA / BLOCO) * BLOCO / TAXA) if novo >= 0.1 else None
         self._visto = agora if som else self._visto
@@ -58,12 +63,15 @@ class Escuta:
                 self._calado_desde = hora if self._calado_desde is None else self._calado_desde
                 continue
             if self._som_desde is None or (self._calado_desde is not None and hora - self._calado_desde >= PAUSA):
+                self._pausa_no_misterio(self._calado_desde)
                 self._som_desde = hora       # faixa nova, ou a mesma depois de uma parada
                 self._proxima = 0.0
                 self._nao_sei = self._insistiu = 0
                 if self.tocando:
                     self._perdidas = PERDEU - 1   # pode ser outra faixa: basta um "não sei" para tirar a letra da tela
             self._calado_desde = None
+            if not self.tocando and self._misterio is None:
+                self._comecar_misterio(hora)
         if self.tocando and not self.tocando["pausa"] and self._calado_desde is not None and agora - self._calado_desde >= PAUSA:
             self.tocando["pausa"] = self._calado_desde
         return agora
@@ -71,17 +79,23 @@ class Escuta:
     async def passo(self):
         ligado = self.microfone() and self.ouvido.agora is not None
         if not ligado:
+            self._fechar_misterio(self._visto or 0.0)
             self._parar("espera", microfone=False)
             return
         agora = self._olhar()
         calado = agora - self._calado_desde if self._calado_desde is not None else 0
         if self._som_desde is None or calado >= SILENCIO:
+            self._fechar_misterio(self._calado_desde or agora)
             self._parar("espera", microfone=True)
             self._som_desde = None
             return
         if presenca(self.ouvido.ultimos(SILENCIO).amostras, self.volume_minimo) < QUIETO:
+            self._fechar_misterio(agora - SILENCIO)
             self._parar("espera", microfone=True)
             return
+        if self._misterio and agora - self._misterio["desde"] >= TRECHO_MAXIMO and not self._misterio["guardado"]:
+            self._fechar_misterio(agora)              # antes de o som sair da memória. O resto deste som não é guardado
+            self._comecar_misterio(agora, guardado=True)
         if self.tocando:
             self.banco.tocou_ate(self.tocando["historico"], self._calado_desde or agora)
             duracao = self.banco.musica(self.tocando["id"])["duracao"]
@@ -105,6 +119,9 @@ class Escuta:
         if self._som_desde != faixa:
             return  # o som mudou enquanto a resposta vinha
         self._proxima = quando + CONFERIR
+        if not r and self._misterio:
+            self._misterio["perguntas"] += 1
+            self._misterio["shazam"] |= "shazam" in self.servicos.nao_sabem
         if r:
             self._achou(r, som)
         elif self.servicos.volta_em is not None:
@@ -119,6 +136,8 @@ class Escuta:
     def _achou(self, r, som):
         self._nao_sei = self._perdidas = 0
         id_ = r.musica_id or self.banco.achar_ou_criar(r)
+        if self.descobridor and self.servicos.pista:
+            self.descobridor.apareceu(self.servicos.pista, id_, r)      # já tinha tocado aqui, sem nome
         t, marca = self.tocando, (som.comeco, r.posicao, r.velocidade)
         if t and t["id"] == id_:
             if abs(r.posicao - self._esperada(som.comeco)) > SALTO:
@@ -136,7 +155,11 @@ class Escuta:
             self.canal.mover(r.posicao, som.comeco, r.velocidade, self.banco.musica(id_)["ajuste"])
             self._completar(id_, r)
             return
-        comecou = max(self._som_desde, som.comeco - r.posicao / r.velocidade)
+        zero = som.comeco - r.posicao / r.velocidade
+        comecou = max(self._som_desde, zero)
+        if self._misterio and zero <= self._misterio["desde"]:
+            self._misterio = None       # o que parecia desconhecido era o começo desta música
+        self._fechar_misterio(comecou)
         acabou = self._fechar_trecho(comecou)
         self._esquecer()
         comecou = max(comecou, acabou)
@@ -168,9 +191,40 @@ class Escuta:
             self._largar(estado, microfone)
 
     def _largar(self, estado, microfone=None, certo=True):
-        self._fechar_trecho(certo=certo)
+        if t := self.tocando:
+            fim, pausa, duracao = self._fechar_trecho(certo=certo), t["pausa"], self.banco.musica(t["id"])["duracao"]
+            previsto = t["marcas"][-1][0] + (duracao - t["marcas"][-1][1]) / t["marcas"][-1][2] if duracao else 0.0
+            self._anterior = (t["id"], fim)
+            if estado == "procurando":       # o que vem agora é de outra música
+                self._comecar_misterio(max(fim, self._som_desde or fim) if pausa else previsto if fim < previsto < self.ouvido.agora else fim)
+                self._misterio["perguntas"] = int(not certo)
+                self._misterio["shazam"] = "shazam" in self.servicos.nao_sabem
         self._esquecer()
         self.canal.mudar_estado(estado, microfone=microfone)
+
+    # --- som sem nome ---
+    def _comecar_misterio(self, desde, guardado=False):
+        self._misterio = dict(desde=desde, perguntas=0, shazam=False, guardado=guardado)
+
+    def _pausa_no_misterio(self, calado_desde):
+        """Uma pausa separa faixas, mas só depois de 1 minuto: antes disso pode ser uma parada no meio da música."""
+        if self._misterio and calado_desde and calado_desde - self._misterio["desde"] >= MISTERIO:
+            self._fechar_misterio(calado_desde)
+
+    def _fechar_misterio(self, fim):
+        """O som desconhecido acabou: se tocou o bastante e alguém foi consultado, vai para o descobridor."""
+        m, self._misterio = self._misterio, None
+        if not m or not self.descobridor or m["guardado"] or not m["perguntas"] or fim - m["desde"] < MISTERIO:
+            return
+        amostras, hora = self.ouvido.trecho(m["desde"], fim)
+        if amostras is not None and len(amostras) >= MISTERIO * TAXA * 0.9:
+            anterior = self._anterior[0] if hora - self._anterior[1] < ANTERIOR else None
+            self.descobridor.guardar(amostras, hora, anterior, falta_shazam=not m["shazam"])
+
+    async def fechar(self):
+        """Ao desligar: o que estava tocando também é guardado."""
+        if self.ouvido.agora is not None:
+            self._fechar_misterio(self._calado_desde or self.ouvido.agora)
 
     # --- posição e aprendizado ---
     def _esperada(self, hora):
