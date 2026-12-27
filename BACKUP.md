@@ -5,6 +5,18 @@ Guia para incluir este servidor no backup geral da casa.
 ## Em uma frase
 O servidor já faz as próprias cópias. O backup da casa só precisa levar os `.zip` da pasta **`dados/backups/`**, uma vez por dia, **depois das 04:30**.
 
+## Com o servidor numa TV Box
+O servidor faz as cópias dele na caixa. O PC que ajuda (`utilidades/copiar_backups.py`, ligado por `utilidades/ligar.py ajudante backups`) olha a cada 3 horas e guarda:
+
+| Pasta no PC | O que tem | Quantos ficam |
+|---|---|---|
+| `dados/backups-da-caixa/` | os `.zip` da caixa: tudo da tabela "Os arquivos", menos os documentos e a chave do app, que não moram nela | 14 de cada tipo |
+| `dados/backups-do-pc/` | `*-documentos.zip`: os documentos fora do Git e a chave que assina o app, quando algo muda | 14 |
+
+**Nesse caso, o backup da casa leva os `.zip` dessas duas pastas**, e não os de `dados/backups/`, que param no dia da mudança.
+
+O `sons` sai uma vez por semana: se o cartão da caixa estragar, os sons aprendidos depois do último precisam ser tocados de novo.
+
 ## O que copiar
 | | |
 |---|---|
@@ -40,7 +52,7 @@ código (está no GitHub) e os programas compilados (`ferramentas/`, refeitos po
 - `erro`: vazio se o último backup deu certo.
 
 Vale avisar quando `erro` não estiver vazio, ou quando a cópia `auto` mais nova tiver mais de 2 dias.
-Hoje o servidor só atende o próprio computador. De outro aparelho, confira a data do `.zip` mais novo.
+De outro aparelho, só funciona se o servidor atender a rede de casa (`[servidor] endereco`). Senão, confira a data do `.zip` mais novo.
 
 ## Se o servidor puder escrever no lugar do backup
 Em vez de alguém vir buscar, ele mesmo leva uma segunda cópia. No `configuracao.toml`:

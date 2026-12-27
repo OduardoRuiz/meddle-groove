@@ -4,7 +4,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from utilidades.copiar_backups import FICAM, copiar
+from utilidades.copiar_backups import FICAM, copiar, guardar_documentos
 
 
 class TesteCopiar(unittest.TestCase):
@@ -34,6 +34,19 @@ class TesteCopiar(unittest.TestCase):
             with self.assertRaises(zipfile.BadZipFile):
                 copiar("caixa", Path(t), rodar)
             self.assertEqual(list(Path(t).glob("*.zip")), [])
+
+    def test_documentos_so_quando_mudam(self):
+        with tempfile.TemporaryDirectory() as t:
+            raiz, pasta = Path(t), Path(t) / "dados" / "backups-do-pc"
+            (raiz / "dados" / "app").mkdir(parents=True)
+            (raiz / "dados" / "app" / "chave.jks").write_bytes(b"k")
+            (raiz / "PROJETO.md").write_text("um", "utf8")
+            nome = guardar_documentos(raiz, pasta)
+            self.assertIsNone(guardar_documentos(raiz, pasta))
+            (raiz / "PROJETO.md").write_text("dois", "utf8")
+            self.assertEqual(guardar_documentos(raiz, pasta)[-15:], nome[-15:])
+            with zipfile.ZipFile(sorted(pasta.glob("*.zip"))[-1]) as z:
+                self.assertEqual((sorted(z.namelist()), z.read("documentos/PROJETO.md")), (["app/chave.jks", "documentos/PROJETO.md"], b"dois"))
 
 
 if __name__ == "__main__":
