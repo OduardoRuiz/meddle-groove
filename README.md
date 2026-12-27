@@ -3,7 +3,7 @@
 Um aparelho para a sala que escuta a música tocando no ambiente (vitrola, CD, caixa Bluetooth) e mostra capa, artista e a letra no tempo certo,
 verso a verso, com tradução.
 
-> **Em construção.** Os reconhecedores foram testados um a um e as telas estão desenhadas. O servidor que junta tudo está sendo feito agora.
+> **Em construção.** O servidor, o app do celular, a tela e o painel já funcionam num computador. Falta levar o servidor para a TV Box e abrir a tela na TV.
 
 ## A ideia
 1. Um microfone ouve uns 10 segundos.
@@ -59,6 +59,7 @@ só o texto. No fim o som é apagado; sem nome, sobra um trecho de 20 segundos p
 | `previa/` | desenho das telas (`index.html`) e do painel (`painel.html`), com músicas inventadas. Abra no navegador |
 | `testes/` | os testes de viabilidade e, em `testes/servidor`, os testes do servidor. `testes/tela/simula.py` mostra as telas sem música tocando |
 | `catalogo/` | ferramentas para catalogar os discos |
+| `utilidades/` | `playlists.py` monta, no Spotify, uma playlist com os discos do catálogo, para tocar perto do microfone e a biblioteca aprender |
 | `STYLE.md` | guia visual e o formato das mensagens entre servidor e telas |
 | `BACKUP.md` | o que o backup automático guarda, como levar as cópias para outro lugar e como restaurar |
 
