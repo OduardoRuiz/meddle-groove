@@ -275,6 +275,13 @@ class TesteDescobridor(unittest.IsolatedAsyncioTestCase):
         await self.d.tentar(id_)
         self.assertEqual((self.banco.sem_nome(id_)["situacao"], self.arquivos()), ("do_dono", [f"{id_}-trecho.wav"]))
 
+    async def test_frase_curta_inventada_nao_vai_para_a_pesquisa(self):
+        self.f.partes = [[[0.0, 30.0, "I'll see you next time."]], [[0.0, 30.0, "Thank you."]], []]
+        self.f.erro = AssertionError("não devia pesquisar")
+        id_ = await self.nova()
+        await self.d.tentar(id_)
+        self.assertIn("entender", json.loads(self.banco.sem_nome(id_)["palpite"])["motivo"])
+
     async def test_nome_dado_durante_a_procura(self):
         id_, m = await self.nova(), self.banco.criar_musica("Do dono", "Banda", "dono")
 

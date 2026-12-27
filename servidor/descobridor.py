@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .conferir import confere, posicao_inicial, sem_repetir
+from .conferir import COINCIDEM, confere, posicao_inicial, sem_repetir
 from .config import RAIZ
 from .filtro import parece_musica
 from .ouvido import TAXA
@@ -278,7 +278,7 @@ class Descobridor:
 
     async def _pela_letra(self, id_):
         partes = json.loads(self.banco.sem_nome(id_)["transcricao"] or "[]")
-        pedacos = [t for t in (" ".join(t for *_, t in p) for p in partes) if len(t.split()) >= 5]
+        pedacos = [t for t in (" ".join(t for *_, t in p) for p in partes) if len(t.split()) >= COINCIDEM]     # sem entender, ele inventa frases curtas
         if not pedacos:
             self._deixar_para_o_dono(id_, dict(motivo="não deu para entender a letra" if self.transcritor else "sem o Whisper"))
             return
