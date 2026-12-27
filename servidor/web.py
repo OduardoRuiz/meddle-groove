@@ -1,0 +1,47 @@
+"""As páginas e o canal de avisos."""
+import asyncio
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+from .canal import em_sse
+
+TELAS = Path(__file__).parent / "telas"
+SINAL = web.AppKey("sinal", float)
+
+
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0):
+    pasta_capas = Path(pasta_capas)
+    pasta_capas.mkdir(parents=True, exist_ok=True)
+    ligado_em = time.time()
+
+    async def inicio(_):
+        return web.FileResponse(TELAS / "provisoria.html", headers={"Cache-Control": "no-cache"})
+
+    async def eventos(pedido):
+        resposta = web.StreamResponse(headers={"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store"})
+        await resposta.prepare(pedido)
+        assistindo = canal.assistir(pedido.app[SINAL])
+        try:
+            async for m in assistindo:
+                await resposta.write(em_sse(m))
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass  # a tela fechou
+        finally:
+            await assistindo.aclose()
+        return resposta
+
+    async def saude(_):
+        return web.json_response({
+            "ligado_ha": round(time.time() - ligado_em), "telas": canal.telas, "estado": canal.estado["estado"],
+            "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "servicos": servicos.saude()})
+
+    async def ao_desligar(_):
+        canal.fechar()
+
+    app = web.Application()
+    app[SINAL] = sinal
+    app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.static("/capas", pasta_capas)])
+    app.on_shutdown.append(ao_desligar)
+    return app

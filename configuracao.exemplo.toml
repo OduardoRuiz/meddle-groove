@@ -1,0 +1,10 @@
+# Copie para configuracao.toml e mude o que precisar. Sem o arquivo, valem estes mesmos valores.
+
+[servidor]
+endereco = "127.0.0.1"   # só este computador. Para abrir na rede de casa: "0.0.0.0"
+porta = 8770
+dados = "dados"          # pasta do banco e das capas
+
+[reconhecimento]
+# Quem é consultado, e em que ordem. Tirar um nome da lista desliga aquele serviço.
+ordem = ["biblioteca", "shazam", "letra"]

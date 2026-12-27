@@ -448,9 +448,9 @@ vazia, precisa estimar: **regra a definir no passo 4**.
 - Um salto grande só deve ser enviado depois de confirmado por outra escuta (ver o teste 1 no `PROJETO.md`).
 
 ### Ligação
-- **Sugestão:** a página abre um canal de avisos do servidor (Server-Sent Events, `EventSource`). É só de ida, reconecta sozinho e funciona no
-  Chromium 68. Decidir no passo 4.
-- O servidor manda um sinal de vida a cada 5 s. Sem nada por 15 s, a tela mostra NO SIGNAL e continua tentando. Tempos a testar.
+- **Decidido no passo 4:** a página abre um canal de avisos do servidor (Server-Sent Events, `EventSource`). É só de ida, reconecta sozinho e funciona no
+  Chromium 68. O endereço é `/eventos`.
+- O servidor manda um sinal de vida a cada 5 s: a mensagem `{ "tipo": "vivo" }`. Sem nada por 15 s, a tela mostra NO SIGNAL e continua tentando. Tempos a testar.
 - Página, fontes, capas e dados saem do **mesmo endereço e porta**, sem depender de nada da internet.
 - Mensagem com `musica_id` diferente da música na tela é ignorada até chegar a `musica` dela.
 

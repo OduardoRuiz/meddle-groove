@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meddle Groove</title>
+<!-- Tela provisória, só para ver o servidor funcionando. A definitiva é a de previa/index.html. -->
+<style>
+  body { margin: 0; padding: 24px; background: #050F14; color: #F2E8D0; font: 18px/1.5 sans-serif; }
+  #estado { color: #E8A33D; letter-spacing: .08em; }
+  #capa { max-width: 220px; border-radius: 8px; }
+  .v { opacity: .45; margin: 0 0 10px; } .v.agora { opacity: 1; font-size: 1.4em; } .v small { display: block; opacity: .8; }
+</style>
+<div id="estado">CONECTANDO</div>
+<img id="capa" alt="" hidden>
+<h1 id="titulo"></h1>
+<p id="artista"></p>
+<div id="letra"></div>
+<script>
+  var $ = function (i) { return document.getElementById(i); }, musica = null, pos = null, atual = -1, vivo = Date.now(), estado = null;
+  var NOME = { ouvindo: 'LISTENING', procurando: 'SEARCHING', tocando: 'NOW PLAYING', desconhecida: 'UNKNOWN TRACK', espera: 'STANDBY' };
+  function mostra() {
+    var toca = estado && estado.estado === 'tocando' && musica && musica.id === estado.musica_id, versos = toca && musica.letra ? musica.letra.versos : [];
+    $('titulo').textContent = toca ? musica.titulo : ''; $('artista').textContent = toca ? musica.artista : '';
+    $('capa').hidden = !(toca && musica.capa); if (toca && musica.capa) $('capa').src = musica.capa;
+    $('letra').textContent = ''; atual = -1;
+    versos.forEach(function (v) {
+      var p = document.createElement('p'); p.className = 'v'; p.textContent = v.original;
+      if (v.traducao) { var s = document.createElement('small'); s.textContent = v.traducao; p.appendChild(s); }
+      $('letra').appendChild(p);
+    });
+  }
+  function agora() { return pos.posicao + (pos.enviada_em - pos.medida_em + (performance.now() - pos.chegou) / 1000) * pos.velocidade + pos.ajuste; }
+  setInterval(function () {
+    $('estado').textContent = Date.now() - vivo > 15000 || !estado ? 'NO SIGNAL' : NOME[estado.estado];
+    if (!pos || !musica || pos.musica_id !== musica.id || !musica.letra || musica.letra.situacao === 'sem_tempo') return;
+    var t = agora(), n = -1; musica.letra.versos.forEach(function (v, i) { if (t >= v.inicio && t < v.fim) n = i; });
+    if (n === atual) return; atual = n;
+    [].forEach.call($('letra').children, function (p, i) { p.classList.toggle('agora', i === n); if (i === n) p.scrollIntoView({ block: 'center' }); });
+  }, 100);
+  var canal = new EventSource('/eventos');
+  canal.onmessage = function (e) {
+    var m = JSON.parse(e.data); vivo = Date.now();
+    if (m.tipo === 'estado') { estado = m; mostra(); }
+    if (m.tipo === 'musica') { musica = m; mostra(); }
+    if (m.tipo === 'posicao') { m.chegou = performance.now(); pos = m; }
+  };
+</script>
+</html>

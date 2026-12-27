@@ -24,11 +24,22 @@ A meta é rodar numa TV Box antiga reaproveitada: processador ARM de 32 bits, 1 
 São amostras pequenas, e a vitrola de verdade ainda não foi testada. Para chegar à velocidade da TV Box foi preciso adaptar o Olaf a 32 bits e à
 leitura lenta do cartão: ver `testes/olaf_caixa`.
 
+## Rodar o que já existe
+Por enquanto o servidor liga, guarda os dados e avisa as telas, mas **ainda não ouve nem reconhece**. Precisa de Python 3.12 ou mais novo.
+
+```
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requisitos.txt      # no Linux: .venv/bin/python
+.venv/Scripts/python -m servidor                           # abra http://127.0.0.1:8770
+.venv/Scripts/python -m unittest discover -s testes/servidor -t .
+```
+
 ## Pastas
 | Pasta | O que tem |
 |---|---|
+| `servidor/` | o servidor, em Python: banco, avisos às telas e formato dos reconhecedores |
 | `previa/` | desenho das telas (`index.html`) e do painel (`painel.html`), com músicas inventadas. Abra no navegador |
-| `testes/` | os testes de viabilidade |
+| `testes/` | os testes de viabilidade e, em `testes/servidor`, os testes do servidor |
 | `catalogo/` | ferramentas para catalogar os discos |
 | `STYLE.md` | guia visual e o formato das mensagens entre servidor e telas |
 

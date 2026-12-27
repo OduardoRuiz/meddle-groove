@@ -1,0 +1,233 @@
+"""Nomes, letras, traduções e histórico, em SQLite. As impressões do som ficam no banco do Olaf.
+
+Duas regras que o resto do servidor pode supor:
+- O automático nunca troca o que o dono escreveu. Quem grava diz a origem: 'auto' ou 'dono'.
+- A impressão do som é separada da música. O Olaf guarda só o id da impressão; dar nome, corrigir ou tirar o nome muda
+  uma linha aqui, sem ouvir de novo. Os backups dos dois bancos têm datas diferentes, então um id que o Olaf conhece
+  pode não existir aqui: musica_da_impressao() devolve None. Ids nunca são reaproveitados (AUTOINCREMENT).
+
+Horas em segundos desde 1970 (UTC). Usar uma conexão por linha de execução."""
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+
+from .versos import codigo, marca
+
+MIGRACOES = ["""
+CREATE TABLE disco (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, artista TEXT NOT NULL, ano INTEGER, capa TEXT, mbid TEXT UNIQUE,
+    origem TEXT NOT NULL CHECK (origem IN ('auto', 'dono')));
+CREATE TABLE musica (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, titulo TEXT NOT NULL, artista TEXT NOT NULL, nome_origem TEXT NOT NULL CHECK (nome_origem IN ('auto', 'dono')),
+    ano INTEGER, duracao REAL, capa TEXT, isrc TEXT,
+    letra TEXT NOT NULL DEFAULT 'sem_letra' CHECK (letra IN ('ok', 'rascunho', 'sem_tempo', 'sem_letra', 'instrumental')),
+    letra_origem TEXT NOT NULL DEFAULT 'auto' CHECK (letra_origem IN ('auto', 'dono')),
+    ajuste REAL NOT NULL DEFAULT 0, criada_em REAL NOT NULL);
+CREATE INDEX musica_isrc ON musica (isrc);
+CREATE TABLE faixa (  -- a mesma música pode estar em mais de um disco
+    disco_id INTEGER NOT NULL REFERENCES disco ON DELETE CASCADE, lado TEXT NOT NULL DEFAULT '', numero INTEGER NOT NULL,
+    musica_id INTEGER NOT NULL REFERENCES musica ON DELETE CASCADE, PRIMARY KEY (disco_id, lado, numero));
+CREATE INDEX faixa_musica ON faixa (musica_id);
+CREATE TABLE verso (
+    musica_id INTEGER NOT NULL REFERENCES musica ON DELETE CASCADE, numero INTEGER NOT NULL, inicio REAL, fim REAL,
+    original TEXT NOT NULL, duvida INTEGER NOT NULL DEFAULT 0, traducao TEXT,
+    traducao_origem TEXT CHECK (traducao_origem IN ('auto', 'dono')), PRIMARY KEY (musica_id, numero));
+CREATE TABLE impressao (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, musica_id INTEGER REFERENCES musica ON DELETE SET NULL,
+    inicio REAL NOT NULL DEFAULT 0,        -- ponto da música em que esta impressão começa
+    velocidade REAL NOT NULL DEFAULT 1, duracao REAL NOT NULL, criada_em REAL NOT NULL);
+CREATE INDEX impressao_musica ON impressao (musica_id);
+CREATE TABLE sem_nome (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ouvida_em REAL NOT NULL, tocou REAL NOT NULL, impressao_id INTEGER REFERENCES impressao ON DELETE SET NULL,
+    anterior_id INTEGER REFERENCES musica ON DELETE SET NULL, transcricao TEXT, trecho TEXT);
+CREATE TABLE historico (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, musica_id INTEGER REFERENCES musica ON DELETE CASCADE, sem_nome_id INTEGER REFERENCES sem_nome ON DELETE CASCADE,
+    inicio REAL NOT NULL, tocou REAL NOT NULL DEFAULT 0, quem TEXT, CHECK ((musica_id IS NULL) <> (sem_nome_id IS NULL)));
+CREATE INDEX historico_inicio ON historico (inicio);
+"""]
+SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
+CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)
+
+
+def _origem(origem):
+    if origem not in ("auto", "dono"):
+        raise ValueError(f"origem desconhecida: {origem}")
+
+
+class Banco:
+    def __init__(self, arquivo):
+        self.arquivo = Path(arquivo)
+        self.arquivo.parent.mkdir(parents=True, exist_ok=True)
+        self.c = sqlite3.connect(self.arquivo, timeout=10)
+        self.c.row_factory = sqlite3.Row
+        self.c.executescript("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
+        versao = self.c.execute("PRAGMA user_version").fetchone()[0]
+        if versao > len(MIGRACOES):
+            self.c.close()
+            raise RuntimeError(f"{self.arquivo.name} foi feito por uma versão mais nova do servidor")
+        for n in range(versao, len(MIGRACOES)):
+            self.c.executescript(f"BEGIN; {MIGRACOES[n]} PRAGMA user_version = {n + 1}; COMMIT;")
+
+    def fechar(self):
+        self.c.close()
+
+    def _um(self, sql, *valores):
+        return self.c.execute(sql, valores).fetchone()
+
+    # --- músicas ---
+    def criar_musica(self, titulo, artista, origem="auto", **resto):
+        """resto: ano, duracao, capa, isrc."""
+        _origem(origem)
+        if not titulo.strip() or not artista.strip():
+            raise ValueError("música precisa de título e artista")
+        r = {k: resto.pop(k, None) for k in ("ano", "duracao", "capa", "isrc")}
+        if resto:
+            raise TypeError(f"campos desconhecidos: {sorted(resto)}")
+        with self.c:
+            return self.c.execute(
+                "INSERT INTO musica (titulo, artista, nome_origem, ano, duracao, capa, isrc, criada_em) VALUES (?,?,?,?,?,?,?,?)",
+                (titulo.strip(), artista.strip(), origem, r["ano"], r["duracao"], r["capa"], r["isrc"], time.time())).lastrowid
+
+    def musica(self, musica_id):
+        return self._um("SELECT * FROM musica WHERE id = ?", musica_id)
+
+    def renomear(self, musica_id, titulo, artista, origem):
+        """Devolve False se o nome é do dono e quem pede é o automático."""
+        _origem(origem)
+        with self.c:
+            return self.c.execute(
+                "UPDATE musica SET titulo = ?, artista = ?, nome_origem = ? WHERE id = ? AND (nome_origem = 'auto' OR ? = 'dono')",
+                (titulo, artista, origem, musica_id, origem)).rowcount == 1
+
+    # --- letra e tradução ---
+    def salvar_letra(self, musica_id, situacao, versos, origem):
+        """versos: lista de dicionários com original e, se houver, inicio, fim e duvida. Troca a letra inteira.
+        A tradução dos versos que não mudaram é mantida. Devolve False se a letra é do dono e quem pede é o automático."""
+        _origem(origem)
+        if situacao in ("sem_letra", "instrumental") and versos:
+            raise ValueError(f"situação {situacao} não leva versos")
+        if situacao in ("ok", "rascunho") and (not versos or any(v.get("inicio") is None or v.get("fim") is None for v in versos)):
+            raise ValueError(f"situação {situacao} exige início e fim em cada verso")
+        with self.c:
+            m = self.musica(musica_id)
+            if m is None:
+                raise KeyError(musica_id)
+            if origem == "auto" and m["letra_origem"] == "dono":
+                return False
+            antes = {}
+            for v in self.c.execute("SELECT * FROM verso WHERE musica_id = ? AND traducao IS NOT NULL ORDER BY traducao_origem", (musica_id,)):
+                antes[v["original"]] = (v["traducao"], v["traducao_origem"])  # a do dono vem por último e vence
+            self.c.execute("DELETE FROM verso WHERE musica_id = ?", (musica_id,))
+            for n, v in enumerate(versos, 1):
+                traducao, de_quem = antes.get(v["original"], (None, None))
+                self.c.execute("INSERT INTO verso VALUES (?,?,?,?,?,?,?,?)", (
+                    musica_id, n, v.get("inicio"), v.get("fim"), v["original"], int(bool(v.get("duvida"))), traducao, de_quem))
+            self.c.execute("UPDATE musica SET letra = ?, letra_origem = ? WHERE id = ?", (situacao, origem, musica_id))
+        return True
+
+    def versos(self, musica_id):
+        return self.c.execute("SELECT * FROM verso WHERE musica_id = ? ORDER BY numero", (musica_id,)).fetchall()
+
+    def salvar_traducoes(self, traducoes, origem):
+        """traducoes: {código do verso: texto}. Devolve quantos códigos caíram em cada caso."""
+        _origem(origem)
+        conta = dict(salvos=0, recusados=0, desconhecidos=0, do_dono=0)
+        with self.c:
+            for cod, texto in traducoes.items():
+                achou = CODIGO.match(cod)
+                v = achou and self._um("SELECT * FROM verso WHERE musica_id = ? AND numero = ?", int(achou[1]), int(achou[2]))
+                if not v or not texto.strip():
+                    conta["desconhecidos"] += 1
+                elif marca(v["original"]) != achou[3].upper():
+                    conta["recusados"] += 1  # a letra mudou depois do pedido
+                elif origem == "auto" and v["traducao_origem"] == "dono":
+                    conta["do_dono"] += 1
+                else:
+                    self.c.execute("UPDATE verso SET traducao = ?, traducao_origem = ? WHERE musica_id = ? AND numero = ?",
+                                   (texto.strip(), origem, v["musica_id"], v["numero"]))
+                    conta["salvos"] += 1
+        return conta
+
+    def codigos(self, musica_id):
+        return {codigo(musica_id, v["numero"], v["original"]): v["original"] for v in self.versos(musica_id)}
+
+    # --- impressões do som ---
+    def criar_impressao(self, duracao, musica_id=None, inicio=0.0, velocidade=1.0):
+        with self.c:
+            return self.c.execute("INSERT INTO impressao (musica_id, inicio, velocidade, duracao, criada_em) VALUES (?,?,?,?,?)",
+                                  (musica_id, inicio, velocidade, duracao, time.time())).lastrowid
+
+    def ligar_impressao(self, impressao_id, musica_id):
+        """Dá nome a uma impressão. Com None, tira o nome ("não é essa")."""
+        with self.c:
+            if not self.c.execute("UPDATE impressao SET musica_id = ? WHERE id = ?", (musica_id, impressao_id)).rowcount:
+                raise KeyError(impressao_id)
+
+    def musica_da_impressao(self, impressao_id):
+        """None se a impressão não tem nome ou não existe neste banco."""
+        i = self._um("SELECT musica_id FROM impressao WHERE id = ?", impressao_id)
+        return i and i["musica_id"]
+
+    # --- histórico ---
+    def tocou(self, musica_id, inicio, tocou, quem):
+        with self.c:
+            return self.c.execute("INSERT INTO historico (musica_id, inicio, tocou, quem) VALUES (?,?,?,?)", (musica_id, inicio, tocou, quem)).lastrowid
+
+    # --- o que vai para as telas (STYLE.md, seção 12) ---
+    def mensagem_musica(self, musica_id):
+        m = self.musica(musica_id)
+        if m is None:
+            raise KeyError(musica_id)
+        f = self._um("SELECT d.nome, d.ano, d.capa, f.numero FROM faixa f JOIN disco d ON d.id = f.disco_id WHERE f.musica_id = ? ORDER BY d.id LIMIT 1", musica_id)
+        capa, letra = m["capa"] or (f and f["capa"]), None
+        if m["letra"] in SITUACAO_NA_TELA:
+            com_tempo, rascunho = m["letra"] != "sem_tempo", m["letra"] == "rascunho"
+            letra = {"situacao": SITUACAO_NA_TELA[m["letra"]], "versos": [{
+                "id": f"V{v['numero']:02d}", "inicio": v["inicio"] if com_tempo else None, "fim": v["fim"] if com_tempo else None,
+                "original": v["original"], "traducao": None if rascunho else v["traducao"]} for v in self.versos(musica_id)]}
+        return {"tipo": "musica", "id": str(m["id"]), "titulo": m["titulo"], "artista": m["artista"], "disco": f and f["nome"],
+                "ano": m["ano"] or (f and f["ano"]), "faixa": f and f["numero"], "duracao": m["duracao"],
+                "capa": capa and f"/capas/{capa}", "letra": letra, "curiosidades": []}
+
+    # --- backup ---
+    def backup(self, destino):
+        """Cópia segura com o servidor ligado. Só aparece no destino depois de conferida."""
+        destino = Path(destino)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        parcial = destino.with_name(destino.name + ".parcial")
+        parcial.unlink(missing_ok=True)
+        copia = sqlite3.connect(parcial)
+        try:
+            self.c.backup(copia)
+            copia.execute("PRAGMA journal_mode = DELETE")
+            _conferir(copia, parcial)
+        finally:
+            copia.close()
+        os.replace(parcial, destino)
+        return destino
+
+    def restaurar(self, origem, antes):
+        """Volta para o backup 'origem'. O que havia é guardado em 'antes'."""
+        if not Path(origem).is_file():
+            raise FileNotFoundError(origem)
+        velho = sqlite3.connect(origem)
+        try:
+            _conferir(velho, origem)
+            versao = velho.execute("PRAGMA user_version").fetchone()[0]
+            if versao != len(MIGRACOES):
+                raise RuntimeError(f"backup da versão {versao}; este servidor usa a {len(MIGRACOES)}")
+            self.backup(antes)
+            velho.backup(self.c)
+        finally:
+            velho.close()
+
+
+def _conferir(conexao, nome):
+    try:
+        ok = conexao.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    except sqlite3.DatabaseError:
+        ok = False
+    if not ok:
+        raise RuntimeError(f"{nome}: arquivo com defeito")

@@ -1,0 +1,80 @@
+"""O formato comum de quem reconhece música, e a consulta na ordem da configuração.
+
+Um serviço novo é um arquivo nesta pasta com uma classe que tenha:
+    nome                       o nome usado na configuração
+    async reconhecer(som)      devolve um Resultado, ou None se não souber
+    async testar()             levanta erro se o serviço não estiver funcionando
+"""
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Som:
+    amostras: object      # float32, mono
+    taxa: int             # amostras por segundo
+    comeco: float         # hora em que a primeira amostra foi ouvida
+
+
+@dataclass
+class Resultado:
+    quem: str
+    posicao: float                  # ponto da música no começo do som
+    velocidade: float = 1.0
+    musica_id: int | None = None    # quando já está no nosso banco
+    titulo: str | None = None
+    artista: str | None = None
+    disco: str | None = None
+    ano: int | None = None
+    isrc: str | None = None
+    capa_url: str | None = None
+
+
+class EmPausa(Exception):
+    """O serviço pediu para esperar. Não é defeito: ele volta sozinho."""
+
+    def __init__(self, segundos, motivo=""):
+        super().__init__(motivo or f"em pausa por {segundos:.0f} s")
+        self.segundos = segundos
+
+
+class Servicos:
+    def __init__(self, disponiveis, ordem, limite=30.0):
+        por_nome = {s.nome: s for s in disponiveis}
+        self.lista = [por_nome[n] for n in ordem if n in por_nome]
+        self.faltando = [n for n in ordem if n not in por_nome]
+        self.limite = limite
+        self._estado = {s.nome: dict(estado="ok", desde=time.time(), ate=0.0, motivo="") for s in self.lista}
+
+    def _muda(self, nome, estado, motivo="", ate=0.0):
+        e = self._estado[nome]
+        if e["estado"] != estado:
+            e["desde"] = time.time()
+        e.update(estado=estado, motivo=motivo, ate=ate)
+
+    async def reconhecer(self, som):
+        """O primeiro que souber responde. Um serviço com defeito não derruba os outros."""
+        for s in self.lista:
+            if self._estado[s.nome]["ate"] > time.time():
+                continue
+            try:
+                r = await asyncio.wait_for(s.reconhecer(som), self.limite)
+            except EmPausa as p:
+                self._muda(s.nome, "pausa", str(p), time.time() + p.segundos)
+            except Exception as erro:
+                log.warning("%s falhou: %r", s.nome, erro)
+                self._muda(s.nome, "falha", repr(erro))
+            else:
+                self._muda(s.nome, "ok")
+                if r is not None:
+                    return r
+        return None
+
+    def saude(self):
+        vivos = [{"nome": s.nome, "ordem": n, "estado": e["estado"], "desde": e["desde"], "motivo": e["motivo"]}
+                 for n, s in enumerate(self.lista, 1) for e in [self._estado[s.nome]]]
+        return vivos + [{"nome": n, "ordem": None, "estado": "nao_instalado", "desde": None, "motivo": ""} for n in self.faltando]
