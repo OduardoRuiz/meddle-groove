@@ -26,7 +26,7 @@ from .tradutor import REGRAS
 
 log = logging.getLogger(__name__)
 DESCOBRIR = "/ajudante/descobrir"     # o servidor da TV Box pede para ouvir a letra e pesquisar o nome
-CAMINHOS = ("/ajudante/traducao", "/ajudante/pedido", "/ajudante/pedido", DESCOBRIR)     # ao mesmo tempo; a primeira só traduz
+CAMINHOS = ("/ajudante/traducao", "/ajudante/pedido", DESCOBRIR)     # ao mesmo tempo; a primeira só traduz, e só a segunda procura curiosidades: uma música por vez
 PAUSA, PAUSA_MAXIMA = 15, 1800      # segundos depois de um erro. Dobra a cada erro seguido, para não gastar cota à toa
 VER_COTA = 300                      # segundos entre duas olhadas na cota. Olhar não gasta
 ESQUEMA = json.dumps({"type": "object", "properties": {"versos": {"type": "array", "items": {
