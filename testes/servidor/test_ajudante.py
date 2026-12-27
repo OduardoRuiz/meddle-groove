@@ -11,7 +11,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from servidor import assinatura, curioso, fila
-from servidor.ajudante import Ajudante, Registro
+from servidor.ajudante import Ajudante, Registro, ler_cota
 from servidor.banco import Banco
 from servidor.canal import Canal
 from servidor.servicos import Servicos
@@ -63,6 +63,23 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
             t.cancel()
             await asyncio.gather(t, return_exceptions=True)
         self.addAsyncCleanup(parar)
+
+    async def test_cota_chega_e_envelhece(self):
+        balde = {"remaining_fraction": 0.83, "reset_time": "2027-01-02T19:52:05Z"}
+        texto = json.dumps({"command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [balde | {"window": "weekly"}, {"window": "5h", "remaining_fraction": 1}]},
+                                                            {"name": "Claude and GPT models", "buckets": [balde | {"window": "weekly", "remaining_fraction": 0}]}]}}})
+
+        async def cota():
+            return ler_cota(texto)
+        self.ajudante.cota = cota
+        self.assertIsNone(self.fila.saude()["cota"])
+        await self.ligar()
+        await self.ate(lambda: self.fila.saude()["cota"])
+        self.assertEqual(self.fila.saude()["cota"], {"semana": {"resta": 0.83, "volta": 1798919525.0}, "cinco_horas": {"resta": 1.0, "volta": None}})
+        self.hora += fila.COTA_VELHA + 1                  # o PC desligou: número velho não aparece
+        self.assertIsNone(self.fila.saude()["cota"])
+        async with aiohttp.ClientSession() as s:          # sem a chave, ninguém muda o número
+            self.assertEqual((await s.post(self.site.make_url(fila.COTA), json={})).status, 403)
 
     async def test_musica_nova_e_traduzida_e_chega_na_tela(self):
         await self.ligar()

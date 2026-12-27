@@ -46,6 +46,24 @@ class Busca:
         self.banco, self.canal, self.pasta = banco, canal, Path(pasta_capas)
         self.pegar, self.relogio, self.intervalo = pegar, relogio, intervalo
         self._em_curso, self._vez, self._livre_em = {}, asyncio.Lock(), 0.0
+        self._estado = {n: {"nome": n, "estado": None, "desde": None} for n in ("lrclib", "itunes")}     # None: ainda não foi preciso
+
+    def saude(self):
+        return list(self._estado.values())
+
+    async def _pegar(self, nome, url, parametros):
+        """pegar(), anotando se o site respondeu."""
+        estado = "falha"
+        try:
+            codigo, dados = await self.pegar(url, parametros)
+            estado = "ok" if codigo == 200 else "pausa" if codigo == 429 else "falha"
+            return codigo, dados
+        except asyncio.CancelledError:
+            estado = self._estado[nome]["estado"]       # nós desistimos: não diz nada sobre o site
+            raise
+        finally:
+            if self._estado[nome]["estado"] != estado:
+                self._estado[nome].update(estado=estado, desde=self.relogio())
 
     def pedir(self, musica_id, r):
         """Chamado a cada reconhecimento. Não faz nada se já está buscando ou se não falta nada."""
@@ -105,7 +123,7 @@ class Busca:
         async with self._vez:
             await asyncio.sleep(max(0, self._livre_em - time.monotonic()))
             try:
-                codigo, dados = await self.pegar(LRCLIB, {"track_name": titulo, "artist_name": artista})
+                codigo, dados = await self._pegar("lrclib", LRCLIB, {"track_name": titulo, "artist_name": artista})
             finally:
                 self._livre_em = time.monotonic() + self.intervalo
             if codigo == 429:
@@ -127,7 +145,7 @@ class Busca:
 
     async def sugestoes(self, termo):
         """Até 6 músicas do iTunes com esse nome, para o dono escolher."""
-        codigo, dados = await self.pegar(ITUNES, {"term": termo, "entity": "song", "limit": "6", "country": "BR"})
+        codigo, dados = await self._pegar("itunes", ITUNES, {"term": termo, "entity": "song", "limit": "6", "country": "BR"})
         if codigo != 200:
             raise OSError(f"iTunes respondeu {codigo}")
         achadas = []
@@ -141,7 +159,7 @@ class Busca:
 
     async def capa_de(self, titulo, artista):
         """(endereço da capa, disco, ano) no iTunes. Tudo None se ele não tiver exatamente esta música."""
-        codigo, dados = await self.pegar(ITUNES, {"term": f"{artista} {titulo_base(titulo)}", "entity": "song", "limit": "10", "country": "BR"})
+        codigo, dados = await self._pegar("itunes", ITUNES, {"term": f"{artista} {titulo_base(titulo)}", "entity": "song", "limit": "10", "country": "BR"})
         for c in json.loads(dados).get("results", []) if codigo == 200 else []:
             if simples(c.get("artistName")) == simples(artista) and simples(titulo_base(c.get("trackName") or "")) == simples(titulo_base(titulo)):
                 url, ano = c.get("artworkUrl100"), (c.get("releaseDate") or "")[:4]

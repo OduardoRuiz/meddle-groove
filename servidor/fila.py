@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import time
+from datetime import datetime
 from pathlib import Path
 
 from aiohttp import web
@@ -13,6 +14,8 @@ from .versos import codigo
 
 log = logging.getLogger(__name__)
 TRADUCAO, CURIOSIDADES = "tradução", "curiosidades"
+COTA = "/ajudante/cota"
+COTA_VELHA = 1800    # segundos: depois disso, o número já não diz nada
 ESPERA = 25          # segundos que a ligação do ajudante fica aberta quando não há nada para fazer
 COM_ELE = 400        # segundos para o ajudante responder. Depois disso, a música volta para a fila
 TENTAR_DE_NOVO = (60, 600, 3600, 6 * 3600, 24 * 3600)     # segundos, a cada falha da mesma música
@@ -28,14 +31,16 @@ class Fila:
     def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0):
         self.banco, self.canal, self.relogio, self.olhar = banco, canal, relogio, olhar
         self._fora = {}            # {(serviço, música): hora em que pode sair de novo}: já está com um ajudante, ou falhou há pouco
-        self._falhas, self._visto = {}, 0.0
+        self._falhas, self._visto, self._cota, self._cota_em = {}, 0.0, None, 0.0
         self._porteiro = assinatura.Porteiro(assinatura.criar_ou_ler(Path(pasta) / "chave-do-ajudante.txt"))
 
     def rotas(self):
-        return [web.get("/ajudante/traducao", self.entregar), web.get("/ajudante/pedido", self.entregar), web.post("/ajudante/resposta", self.receber)]
+        return [web.get("/ajudante/traducao", self.entregar), web.get("/ajudante/pedido", self.entregar), web.post("/ajudante/resposta", self.receber),
+                web.post(COTA, self.receber_cota)]
 
     def saude(self):
-        return {"ligado": self.relogio() - self._visto < ESPERA * 2, "sem_traducao": len(tradutor.faltam(self.banco)), "sem_curiosidades": len(self._sem_curiosidades())}
+        return {"ligado": self.relogio() - self._visto < ESPERA * 2, "falhando": len(self._falhas), "sem_traducao": len(tradutor.faltam(self.banco)), "sem_curiosidades": len(self._sem_curiosidades()),
+                "cota": self._cota if self.relogio() - self._cota_em < COTA_VELHA else None}
 
     # --- a conversa ---
     async def _porta(self, pedido):
@@ -60,6 +65,18 @@ class Fila:
                 return self._responder(pedido, {"servico": servico, "musica": m["id"], "nomes": _nomes(m)} | ({"versos": tradutor.versos_do_pedido(m, versos)} if versos else {}))
             await asyncio.sleep(self.olhar)
         return self._responder(pedido)
+
+    async def receber_cota(self, pedido):
+        """Quanto resta do agy, para a tela de Saúde. resta: de 0 a 1. volta: hora em que a cota se renova."""
+        await self._porta(pedido)
+        try:
+            d = await pedido.json()
+            cota = {nosso: {"resta": min(1.0, max(0.0, float(d[dele]["resta"]))), "volta": datetime.fromisoformat(v).timestamp() if (v := d[dele].get("volta")) else None}
+                    for nosso, dele in (("semana", "weekly"), ("cinco_horas", "5h"))}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest() from None
+        self._cota, self._cota_em = cota, self.relogio()
+        return self._responder(pedido, {})
 
     async def receber(self, pedido):
         await self._porta(pedido)

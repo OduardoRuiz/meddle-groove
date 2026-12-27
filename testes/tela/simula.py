@@ -14,16 +14,23 @@ from aiohttp import web
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ))
+from servidor.aparelho import medir  # noqa: E402
 from servidor.banco import Banco  # noqa: E402
 from servidor.busca import Busca  # noqa: E402
 from servidor.canal import Canal  # noqa: E402
+from servidor.fila import Fila  # noqa: E402
 from servidor.painel import Painel  # noqa: E402
 from servidor.web import criar  # noqa: E402
 
 
 class SemServicos:
+    """/cena?saude=mal estraga um pouco de tudo; saude=bem conserta."""
+    mal = False
+
     def saude(self):
-        return []
+        def s(nome, ordem, estado="ok"):
+            return {"nome": nome, "ordem": ordem, "estado": estado, "desde": time.time() - 4000, "motivo": ""}
+        return [s("biblioteca", 1), s("shazam", 2, "pausa" if self.mal else "ok"), s("letra", 3, "nao_instalado" if self.mal else "ok")]
 
     async def fechar(self):
         pass
@@ -46,7 +53,11 @@ def main():
     async def cena(pedido):
         q = pedido.query
         em = float(q.get("em", 0))
-        if "estado" in q:
+        if "saude" in q:
+            servicos.mal = q["saude"] == "mal"
+            fila._visto = fila._cota_em = time.time() + (-9999 if servicos.mal else 3600)
+            busca._estado["lrclib"].update(estado="falha" if servicos.mal else "ok", desde=time.time() - 90000)
+        elif "estado" in q:
             canal.mudar_estado(q["estado"], q.get("mic") != "0")
         elif "mover" in q:
             canal.mover(em, time.time())
@@ -74,8 +85,10 @@ def main():
                 canal.tocar(m, em, time.time())
         return web.Response(text="ok")
 
-    app = criar(banco, canal, SemServicos(), Path(pasta.name) / "capas",
-                painel=Painel(banco, canal, pasta.name, busca=Busca(banco, canal, Path(pasta.name) / "capas")))
+    servicos, busca, fila = SemServicos(), Busca(banco, canal, Path(pasta.name) / "capas"), Fila(banco, canal, pasta.name)
+    fila._cota = {"semana": {"resta": .83, "volta": time.time() + 6 * 86400}, "cinco_horas": {"resta": .18, "volta": time.time() + 4000}}
+    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", painel=Painel(banco, canal, pasta.name, busca=busca), fila=fila, busca=busca,
+                aparelho=lambda: medir(pasta.name) | ({"temperatura": 86} if servicos.mal else {}))
     app.router.add_get("/cena", cena)
     web.run_app(app, host="127.0.0.1", port=8771, print=None)
 

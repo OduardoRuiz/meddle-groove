@@ -5,6 +5,7 @@ import sys
 from aiohttp import web
 
 from . import config
+from .aparelho import medir
 from .aprendiz import Aprendiz
 from .banco import Banco
 from .busca import Busca
@@ -43,7 +44,7 @@ def main():
     tarefas = [escuta.rodar, *([microfone.rodar] if c["microfone"]["ligado"] else []), *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])]
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
-                          painel=Painel(banco, canal, dados, escuta, busca), fila=Fila(banco, canal, dados),
+                          painel=Painel(banco, canal, dados, escuta, busca), fila=Fila(banco, canal, dados), busca=busca, aparelho=lambda: medir(dados),
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

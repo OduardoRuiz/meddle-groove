@@ -12,8 +12,8 @@ TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
 
 
-def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None, painel=None, fila=None):
-    """tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None, painel=None, fila=None, busca=None, aparelho=None):
+    """aparelho: função que mede o aparelho (servidor/aparelho.py). tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
     pasta_capas = Path(pasta_capas)
     pasta_capas.mkdir(parents=True, exist_ok=True)
     ligado_em = time.time()
@@ -48,7 +48,8 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
             "corte": round(escuta.volume_minimo) if escuta else None,
             "som_vem_de": escuta.ouvido.fonte if escuta and canal.estado["microfone"] else None,
             "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "sem_nome": {"procurando": conta.get("procurando", 0), "esperando_o_dono": conta.get("do_dono", 0)}, "servicos": lista,
-            "ajudante": fila.saude() if fila else None})
+            "ajudante": fila.saude() if fila else None, "sites": busca.saude() if busca else [], "agora": time.time(),
+            "aparelho": await asyncio.to_thread(aparelho) if aparelho else None}, headers={"Cache-Control": "no-store"})
 
     async def ouvir(pedido):
         """O botão da tela do celular. Não pede senha: só faz o servidor perguntar de novo."""

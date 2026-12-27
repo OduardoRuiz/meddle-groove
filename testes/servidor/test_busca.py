@@ -68,6 +68,19 @@ class TesteBusca(unittest.IsolatedAsyncioTestCase):
         self.assertIn(CAPA.replace("400x400", "1000x1000"), self.pedidos)
         self.assertIsNone(self.busca.pedir(self.m, self.r))       # não pede de novo
 
+    async def test_saude_dos_sites(self):
+        def estado():
+            return {s["nome"]: (s["estado"], s["desde"]) for s in self.busca.saude()}
+        self.assertEqual(estado(), {"lrclib": (None, None), "itunes": (None, None)})
+        await self.busca.letra_de("Bug", "Fontaines D.C.")
+        self.assertEqual(estado()["lrclib"], ("ok", self.hora))
+        self.respostas["letra"], self.respostas["capa"] = (429, b""), OSError("sem rede")
+        quando, self.hora = self.hora, self.hora + 50
+        for chamada in (self.busca.letra_de("Bug", "X"), self.busca.sugestoes("x")):
+            with self.assertRaises(OSError):
+                await chamada
+        self.assertEqual(estado(), {"lrclib": ("pausa", quando + 50), "itunes": ("falha", quando + 50)})
+
     async def test_sem_internet_tenta_outra_vez(self):
         certas, self.respostas = self.respostas, dict.fromkeys(self.respostas, OSError("sem rede"))
         with self.assertLogs("servidor.busca", "WARNING"):

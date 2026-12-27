@@ -3,7 +3,8 @@
 Ele se liga ao servidor e espera. Quando entra música nova, o servidor pede por essa ligação, o agy trabalha aqui e o resultado
 volta. É o PC que chama, então o firewall dele continua fechado. Com o PC desligado, as músicas esperam na fila do servidor.
 
-O pedido à IA é montado aqui: do servidor vêm só os nomes e os versos. Cada chamada ao agy fica escrita por inteiro em dados/registro-agy, um arquivo por mês."""
+O pedido à IA é montado aqui: do servidor vêm só os nomes e os versos. Cada chamada ao agy fica escrita por inteiro em dados/registro-agy, um arquivo por mês.
+Só a consulta da cota fica fora do registro: ela não manda nada à IA e se repete a cada 5 minutos."""
 import asyncio
 import itertools
 import json
@@ -17,12 +18,13 @@ import aiohttp
 from . import assinatura, config
 from .curioso import abrir_todas, curiosidades
 from .descobridor import Pesquisa, rodar_programa
-from .fila import CURIOSIDADES, ESPERA, TRADUCAO
+from .fila import COTA, CURIOSIDADES, ESPERA, TRADUCAO
 from .tradutor import REGRAS
 
 log = logging.getLogger(__name__)
 CAMINHOS = ("/ajudante/traducao", "/ajudante/pedido", "/ajudante/pedido")     # três ao mesmo tempo; a primeira só traduz
 PAUSA, PAUSA_MAXIMA = 15, 1800      # segundos depois de um erro. Dobra a cada erro seguido, para não gastar cota à toa
+VER_COTA = 300                      # segundos entre duas olhadas na cota. Olhar não gasta
 ESQUEMA = json.dumps({"type": "object", "properties": {"versos": {"type": "array", "items": {
     "type": "object", "properties": {"id": {"type": "string"}, "pt": {"type": "string"}}, "required": ["id", "pt"]}}}, "required": ["versos"]})
 FALA = ("Responda direto aqui com o resultado final. Não crie plano, arquivo nem peça aprovação. "
@@ -37,6 +39,12 @@ async def traduzir(rodar, versos):
     if r.get("status") != "SUCCESS" or not isinstance(achado, dict):
         raise OSError(f"o agy não respondeu: {r.get('status')}")
     return {v["id"]: v["pt"] for v in achado.get("versos", [])}
+
+
+def ler_cota(texto):
+    """De `agy usage --json`: {"weekly": {"resta": 0.83, "volta": "2027-01-02T19:52:05Z"}, "5h": {...}}, só dos modelos Gemini."""
+    grupos = json.loads(texto)["command"]["data"]["groups"]
+    return {b["window"]: {"resta": b["remaining_fraction"], "volta": b.get("reset_time")} for g in grupos if g["name"].startswith("Gemini") for b in g["buckets"]}
 
 
 def _legivel(texto):
@@ -77,9 +85,10 @@ class Registro:
 
 
 class Ajudante:
-    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas):
+    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas, cota=None):
+        """cota: função que devolve o que ler_cota devolve."""
         self.servidor, self.chave, self.rodar, self.registro, self.pausa = servidor.rstrip("/"), chave, rodar, registro, pausa
-        self.abrir, self._erros, self._ligado = abrir, 0, None
+        self.abrir, self.cota, self._erros, self._ligado = abrir, cota, 0, None
 
     def _situacao(self, ligado, motivo=""):
         if ligado != self._ligado:
@@ -129,7 +138,19 @@ class Ajudante:
             self._situacao(False, str(erro) or type(erro).__name__)
             return False
 
+    async def mandar_cota(self, sessao):
+        """Se não der, a tela de Saúde só fica sem o número: não atrapalha o trabalho."""
+        try:
+            await self._falar(sessao, "POST", COTA, await self.cota())
+        except Exception as erro:
+            log.info("não consegui mandar a cota do agy: %r", erro)
+
     async def rodar_sempre(self):
+        async def ver_cota(sessao):
+            while self.cota:
+                await self.mandar_cota(sessao)
+                await asyncio.sleep(VER_COTA)
+
         async def um(sessao, caminho):
             while True:
                 if await self.uma(sessao, caminho):
@@ -139,7 +160,7 @@ class Ajudante:
                     # servidor fora do ar não gasta cota: basta tentar de tempo em tempo
                     await asyncio.sleep(min(self.pausa * 2 ** min(self._erros - 1, 10), PAUSA_MAXIMA) if self._ligado else self.pausa)
         async with aiohttp.ClientSession() as sessao:
-            await asyncio.gather(*(um(sessao, c) for c in CAMINHOS))
+            await asyncio.gather(ver_cota(sessao), *(um(sessao, c) for c in CAMINHOS))
 
 
 def main():
@@ -155,10 +176,13 @@ def main():
     async def rodar(texto, esquema):
         return await rodar_programa([agy.programa, "-p", texto, "--model", "gemini-4-hydrogen-low", "--mode", "plan", "--output-format", "json",
                                      *(["--json-schema", esquema] if esquema else []), "--print-timeout", "60s"], 90, agy.pasta)
+
+    async def cota():
+        return ler_cota(await rodar_programa([agy.programa, "usage", "--json"], 30, agy.pasta))
     try:
         asyncio.run(Ajudante(c["ajudante"]["servidor"] or f"http://127.0.0.1:{c['servidor']['porta']}", assinatura.ler(arquivo), rodar,
                              Registro(c["servidor"]["dados"] / "registro-agy"),
-                             abrir=lambda links: abrir_todas(links, c["ajudante"]["contato"])).rodar_sempre())
+                             abrir=lambda links: abrir_todas(links, c["ajudante"]["contato"]), cota=cota).rodar_sempre())
     except KeyboardInterrupt:
         pass
 
