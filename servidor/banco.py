@@ -185,14 +185,30 @@ class Banco:
         """Desfaz dar_nome(): a foto é de fotografar_sem_nome(). A música criada só para isso some, se ninguém mais a usa."""
         impressoes, (_, [s]), (_, vezes) = foto
         with self.c:
-            self.c.execute(f"INSERT INTO sem_nome ({', '.join(s)}) VALUES ({', '.join('?' * len(s))})", tuple(s.values()))
             for r in impressoes[1]:
-                self.c.execute("UPDATE impressao SET musica_id = ?, inicio = ? WHERE id = ?", (r["musica_id"], r["inicio"], r["id"]))
+                self.c.execute(f"INSERT INTO impressao ({', '.join(r)}) VALUES ({', '.join('?' * len(r))}) "
+                               "ON CONFLICT (id) DO UPDATE SET musica_id = excluded.musica_id, inicio = excluded.inicio", tuple(r.values()))
+            self.c.execute(f"INSERT INTO sem_nome ({', '.join(s)}) VALUES ({', '.join('?' * len(s))})", tuple(s.values()))
             for r in vezes:
                 self.c.execute("UPDATE historico SET musica_id = NULL, sem_nome_id = ?, quem = ? WHERE id = ?", (s["id"], r["quem"], r["id"]))
             if musica_id is not None:
                 self.c.execute("DELETE FROM musica WHERE id = ? AND NOT EXISTS (SELECT 1 FROM historico WHERE musica_id = musica.id) "
                                "AND NOT EXISTS (SELECT 1 FROM impressao WHERE musica_id = musica.id)", (musica_id,))
+
+    def pedaco_vizinho(self, musica_id, s, folga=5):
+        """Uma parada no meio da música pode ter dividido o som em dois. Devolve (impressão do outro pedaço, segundos entre os dois começos):
+        negativo se o outro veio antes. Só vale para pedaço que também não tinha nome, porque aí a impressão tem o tamanho exato do que tocou."""
+        for h in self.c.execute("SELECT * FROM historico WHERE musica_id = ? AND quem = 'dono'", (musica_id,)).fetchall():
+            antes, depois = s["ouvida_em"] - (h["inicio"] + h["tocou"]), h["inicio"] - (s["ouvida_em"] + s["tocou"])
+            if min(abs(antes), abs(depois)) <= folga:
+                i = self._um("SELECT * FROM impressao WHERE musica_id = ? AND abs(duracao - ?) < 0.5", musica_id, h["tocou"])
+                if i:
+                    return i, h["inicio"] - s["ouvida_em"]
+        return None
+
+    def mover_impressao(self, impressao_id, inicio):
+        with self.c:
+            self.c.execute("UPDATE impressao SET inicio = ? WHERE id = ?", (inicio, impressao_id))
 
     def fotografar_sem_nome(self, id_):
         return [self._fotografar("impressao", "id = ?", self.sem_nome(id_)["impressao_id"]), self._fotografar("sem_nome", "id = ?", id_),
@@ -342,8 +358,11 @@ class Banco:
             self.c.execute("DELETE FROM sem_nome WHERE id = ?", (repetida,))
 
     def dar_nome(self, sem_nome_id, musica_id, inicio=0.0, quem=None):
-        """inicio: ponto da música em que o som guardado começa. O histórico passa para a música antes de a linha sair daqui."""
+        """inicio: ponto da música em que o som guardado começa; None se não se sabe, e aí a impressão é descartada, para não ensinar errado.
+        O histórico passa para a música antes de a linha sair daqui."""
         with self.c:
+            if inicio is None:
+                self.c.execute("DELETE FROM impressao WHERE id = (SELECT impressao_id FROM sem_nome WHERE id = ?)", (sem_nome_id,))
             self.c.execute("UPDATE impressao SET musica_id = ?, inicio = ? WHERE id = (SELECT impressao_id FROM sem_nome WHERE id = ?)",
                            (musica_id, inicio, sem_nome_id))
             self.c.execute("UPDATE historico SET musica_id = ?, sem_nome_id = NULL, quem = ? WHERE sem_nome_id = ?", (musica_id, quem, sem_nome_id))

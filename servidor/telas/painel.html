@@ -596,7 +596,9 @@ function achados() {
 }
 function nomeia(corpo, titulo) {
   var x = location.hash.split('/')[2]; achar = ''; fora = aMao = null; paraSom();
-  altera('POST', '/sem_nome/' + x + '/nome', corpo, '“' + titulo + '” salva. Da próxima vez, ela aparece sozinha.', '#/desconhecidas');
+  altera('POST', '/sem_nome/' + x + '/nome', corpo, function (j) {
+    return '“' + titulo + '” salva. ' + { certo: 'Da próxima vez, ela aparece sozinha.', incerto: 'Da próxima vez, ela aparece sozinha. Se a letra vier fora do tempo, use Ajustar tempo.', descartado: 'Este som não foi aprendido: não dá para saber em que ponto da música ele fica.' }[j.ponto];
+  }, '#/desconhecidas');
 }
 /* ---- ouvir o trecho ---- */
 var som = null, ondas = {};
@@ -662,7 +664,7 @@ var ACOES = {
   apaga: function () { var id = location.hash.split('/')[2]; altera('DELETE', '/musica/' + id, undefined, '“' + musicaDe(id).titulo + '” apagada.', '#/discos'); },
   salvaNome: function () { altera('POST', '/musica/' + ed.id + '/nome', { titulo: ed.nome[0], artista: ed.nome[1], disco: ed.nome[2], ano: ed.nome[3] }, 'Nome salvo.', '#/musica/' + ed.id); },
   tira: function (b) { ed.v.splice(+b.dataset.n, 1); ed.mudou = true; desenha(); },
-  cancela: function () { var u = '#/musica/' + ed.id; ed = null; location.hash = u; },
+  cancela: function () { var u = '#/musica/' + ed.id; delete MUS[ed.id]; ed = null; location.hash = u; },
   salvaRev: function () { var s = MUS[ed.id].letra, r = s === 'rascunho', v = ed.v.filter(function (x) { return x.original.trim(); }); salvaLetra(v, r ? 'ok' : s, r ? 'Letra aprovada.' : 'Letra salva.'); },
   salvaTroca: function () {
     if (!ed.lida || ed.lidoDe !== ed.txt) { avisa('Ainda estou lendo a letra. Tente de novo.'); return; }
@@ -673,7 +675,7 @@ var ACOES = {
   sel: function (b) { ed.sel = +b.dataset.n; pintaTempo(); },
   marca: marcaVerso,
   salvaTempo: function () { salvaLetra(ed.v, MUS[ed.id].letra === 'rascunho' ? 'rascunho' : 'ok', 'Tempo salvo.'); },
-  salvaTr: function () { var t = {}; ed.v.forEach(function (x) { t[x.numero] = x.traducao || ''; }); altera('POST', '/musica/' + ed.id + '/traducao', { versao: ed.versao, traducoes: t }, 'Tradução salva.', '#/musica/' + ed.id); },
+  salvaTr: function () { var t = {}; ed.v.forEach(function (x, n) { var era = MUS[ed.id].versos[n].traducao || ''; if ((x.traducao || '') !== era) t[x.numero] = x.traducao || ''; }); altera('POST', '/musica/' + ed.id + '/traducao', { versao: ed.versao, traducoes: t }, 'Tradução salva.', '#/musica/' + ed.id); },
   ouve: function (b) { if (som) paraSom(); else tocaSom(b.dataset.n); pintaSom(); },
   palpite: function () { var p = semDe(location.hash.split('/')[2]).palpite; nomeia({ titulo: p.titulo, artista: p.artista }, p.titulo); },
   ehEsta: function (b) { var n = +b.dataset.n, x = b.dataset.tipo === 'nossa' ? musicaDe(n) : fora[n]; nomeia(b.dataset.tipo === 'nossa' ? { musica_id: n } : x, x.titulo); },
@@ -751,7 +753,7 @@ window.addEventListener('hashchange', function () {
   if (ed && ed.mudou && location.hash !== ed.rota) {
     if (!confirm('Sair sem salvar? O que você mudou se perde.')) { history.replaceState(null, '', ed.rota); return; }
   } else if (ed && ed.mudou) return;
-  ed = null; certeza = false; achar = ''; fora = aMao = null; paraSom(); desenha(true);
+  ed = null; MUS = {}; certeza = false; achar = ''; fora = aMao = null; paraSom(); desenha(true);
 });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.body.classList.add('calmo');
 carrega().then(function () { desenha(); ouve(); }).catch(function (e) { $('#tela').innerHTML = nada('O painel não abriu.', h(e.message)); });

@@ -162,6 +162,30 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         self.assertAlmostEqual(self.banco.impressao(self.solta)["inicio"], 8, delta=1)
 
+    async def test_dois_pedacos_da_mesma_musica(self):
+        """Uma parada de 1,5 s dividiu a música. Em qualquer ordem, o segundo pedaço fica 91,5 s depois do primeiro."""
+        segundo = self.banco.criar_sem_nome(2091.5, 80, None, self.id)
+        imp2 = self.banco.criar_impressao(80)
+        self.banco.mudar_sem_nome(segundo, impressao_id=imp2, situacao="do_dono")
+        antes = self.retrato()
+        for ordem in ((self.sem, segundo), (segundo, self.sem)):
+            _, r1 = await self.pede("POST", f"/sem_nome/{ordem[0]}/nome", titulo="Bug", artista="Banda")
+            meio = self.retrato()
+            _, r2 = await self.pede("POST", f"/sem_nome/{ordem[1]}/nome", musica_id=r1["musica_id"])
+            self.assertEqual((r1["ponto"], r2["ponto"]), ("incerto", "certo"))
+            self.assertEqual((self.banco.impressao(self.solta)["inicio"], self.banco.impressao(imp2)["inicio"]), (0, 91.5))
+            await self.pede("POST", f"/desfazer/{r2['desfazer']}")
+            self.assertEqual(self.retrato(), meio)
+            await self.pede("POST", f"/desfazer/{r1['desfazer']}")
+            self.assertEqual(self.retrato(), antes)
+
+    async def test_sem_saber_o_ponto_nao_ensina_errado(self):
+        antes = self.retrato()
+        _, r = await self.pede("POST", f"/sem_nome/{self.sem}/nome", musica_id=self.id)       # ela já tem som aprendido, tocado em outra hora
+        self.assertEqual((r["ponto"], self.banco.impressao(self.solta)), ("descartado", None))
+        await self.pede("POST", f"/desfazer/{r['desfazer']}")
+        self.assertEqual(self.retrato(), antes)
+
     async def test_quem_ainda_procura_nao_e_do_dono(self):
         self.banco.mudar_sem_nome(self.sem, situacao="procurando")
         self.assertEqual((await self.pede("DELETE", f"/sem_nome/{self.sem}"))[0], 409)
@@ -235,6 +259,12 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
         await self.pede("POST", f"/musica/{self.id}/traducao", versao=await self.versao(), traducoes={"1": "O porto dorme", "2": "do automático", "3": ""})
         self.assertEqual([(v["traducao"], v["traducao_origem"]) for v in self.banco.versos(self.id)], [("O porto dorme", "dono"), ("do automático", "auto"), (None, None)])
         self.assertEqual(self.banco.salvar_traducoes({list(self.banco.codigos(self.id))[0]: "outra"}, "auto")["do_dono"], 1)
+
+    async def test_traducao_a_mao_nao_apaga_a_que_chegou(self):
+        v = await self.versao()
+        self.banco.salvar_traducoes({list(self.banco.codigos(self.id))[1]: "chegou agora"}, "auto")
+        await self.pede("POST", f"/musica/{self.id}/traducao", versao=v, traducoes={"1": "O porto dorme"})
+        self.assertEqual([x["traducao"] for x in self.banco.versos(self.id)], ["O porto dorme", "chegou agora", None])
 
     async def test_lote_pede_so_o_que_falta(self):
         [(m, versos)] = tradutor.faltam(self.banco)

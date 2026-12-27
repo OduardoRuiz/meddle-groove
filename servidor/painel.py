@@ -268,8 +268,20 @@ class Painel:
             ja = self.banco._um("SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE", titulo, artista)
             id_ = ja["id"] if ja else (nova := self.banco.criar_musica(titulo, artista, "dono", **resto))
         foto = self.banco.fotografar_sem_nome(s["id"])
-        self.banco.dar_nome(s["id"], id_, 0.0, "dono")
-        t = asyncio.create_task(self._acertar_o_ponto(id_, s, self._procurar_o_que_falta(id_)))
+        inicio, ponto = self._ponto(id_, s), "certo"
+        if inicio is None and (vizinho := self.banco.pedaco_vizinho(id_, s)):
+            outro, distancia = vizinho
+            inicio = outro["inicio"] - distancia
+            if inicio < 0:          # este veio antes: ele é o começo, e o outro vai para o lugar certo
+                foto[0][1].append(dict(outro))
+                self.banco.mover_impressao(outro["id"], distancia)
+                inicio = 0.0
+        elif inicio is None:
+            usada = self.banco._um("SELECT 1 FROM impressao WHERE musica_id = ?", id_)
+            inicio, ponto = (None, "descartado") if usada else (0.0, "incerto")
+        self.banco.dar_nome(s["id"], id_, inicio, "dono")
+        buscando = self._procurar_o_que_falta(id_)
+        t = asyncio.create_task(self._acertar_o_ponto(id_, s, buscando if ponto == "incerto" else None))
         self._tarefas.add(t)
         t.add_done_callback(self._tarefas.discard)
 
@@ -278,20 +290,22 @@ class Painel:
             if nova and self.busca:
                 self.busca.desistir(nova)
             self.banco.tirar_nome(foto, nova)
-        return web.json_response({"musica_id": id_, "desfazer": self._pode_desfazer(volta, lambda: self._sumir("sem_nome", s["trecho"]))})
+        return web.json_response({"musica_id": id_, "ponto": ponto, "desfazer": self._pode_desfazer(volta, lambda: self._sumir("sem_nome", s["trecho"]))})
 
     async def _acertar_o_ponto(self, musica_id, s, buscando):
-        """O som guardado pode ter começado no meio da música. Com a letra dela, o que o Whisper entendeu diz em que ponto."""
+        """A letra pode chegar só depois do nome."""
         if buscando:
             await asyncio.wait([buscando])
+            if (inicio := self._ponto(musica_id, s)) is not None:
+                self.banco.mover_impressao(s["impressao_id"], inicio)
+
+    def _ponto(self, musica_id, s):
+        """O som guardado pode ter começado no meio da música. Com a letra dela, o que o Whisper entendeu diz em que ponto. None se não der."""
         m = self.banco.musica(musica_id)
         partes = [x for p in json.loads(s["transcricao"] or "[]") for x in p]
         if not m or m["letra"] != "ok" or not partes or s["impressao_id"] is None:
-            return
-        inicio = posicao_inicial(partes, [dict(v) for v in self.banco.versos(musica_id)])
-        if inicio is not None:
-            with self.banco.c:
-                self.banco.c.execute("UPDATE impressao SET inicio = ? WHERE id = ? AND musica_id = ?", (inicio, s["impressao_id"], musica_id))
+            return None
+        return posicao_inicial(partes, [dict(v) for v in self.banco.versos(musica_id)])
 
     async def procurar(self, pedido):
         """Procura na internet (iTunes) pelo que o dono digitou."""
