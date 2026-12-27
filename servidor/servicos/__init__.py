@@ -3,7 +3,8 @@
 Um serviço novo é um arquivo nesta pasta com uma classe que tenha:
     nome                       o nome usado na configuração
     async reconhecer(som)      devolve um Resultado, ou None se não souber
-    async testar()             levanta erro se o serviço não estiver funcionando
+    ritmo                      opcional: segundos, no mínimo, entre duas consultas
+    async fechar()             opcional: chamado ao desligar
 """
 import asyncio
 import logging
@@ -43,28 +44,40 @@ class EmPausa(Exception):
 
 
 class Servicos:
-    def __init__(self, disponiveis, ordem, limite=30.0):
+    def __init__(self, disponiveis, ordem, limite=30.0, relogio=time.time):
         por_nome = {s.nome: s for s in disponiveis}
         self.lista = [por_nome[n] for n in ordem if n in por_nome]
         self.faltando = [n for n in ordem if n not in por_nome]
-        self.limite = limite
-        self._estado = {s.nome: dict(estado="ok", desde=time.time(), ate=0.0, motivo="") for s in self.lista}
+        self.limite, self.relogio = limite, relogio
+        self.todos_responderam = False   # na última consulta, todos disseram "não sei"?
+        self._estado = {s.nome: dict(estado="ok", desde=relogio(), ate=0.0, vez=0.0, motivo="") for s in self.lista}
 
     def _muda(self, nome, estado, motivo="", ate=0.0):
         e = self._estado[nome]
         if e["estado"] != estado:
-            e["desde"] = time.time()
+            e["desde"] = self.relogio()
         e.update(estado=estado, motivo=motivo, ate=ate)
+
+    def _livre(self, s):
+        e = self._estado[s.nome]
+        return max(e["ate"], e["vez"]) <= self.relogio()
+
+    def pronto(self):
+        """Há algum serviço que possa ser consultado agora?"""
+        return any(self._livre(s) for s in self.lista)
 
     async def reconhecer(self, som):
         """O primeiro que souber responde. Um serviço com defeito não derruba os outros."""
+        self.todos_responderam = False
+        responderam = 0
         for s in self.lista:
-            if self._estado[s.nome]["ate"] > time.time():
+            if not self._livre(s):
                 continue
+            self._estado[s.nome]["vez"] = self.relogio() + getattr(s, "ritmo", 0)
             try:
                 r = await asyncio.wait_for(s.reconhecer(som), self.limite)
             except EmPausa as p:
-                self._muda(s.nome, "pausa", str(p), time.time() + p.segundos)
+                self._muda(s.nome, "pausa", str(p), self.relogio() + p.segundos)
             except Exception as erro:
                 log.warning("%s falhou: %r", s.nome, erro)
                 self._muda(s.nome, "falha", repr(erro))
@@ -72,7 +85,14 @@ class Servicos:
                 self._muda(s.nome, "ok")
                 if r is not None:
                     return r
+                responderam += 1
+        self.todos_responderam = bool(self.lista) and responderam == len(self.lista)
         return None
+
+    async def fechar(self):
+        for s in self.lista:
+            if hasattr(s, "fechar"):
+                await s.fechar()
 
     def saude(self):
         vivos = [{"nome": s.nome, "ordem": n, "estado": e["estado"], "desde": e["desde"], "motivo": e["motivo"]}

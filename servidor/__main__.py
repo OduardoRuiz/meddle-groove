@@ -7,18 +7,26 @@ from aiohttp import web
 from . import config
 from .banco import Banco
 from .canal import Canal
+from .escuta import Escuta
+from .ouvido import Microfone, Ouvido
 from .servicos import Servicos
+from .servicos.shazam import Shazam
 from .web import criar
 
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("shazamio_core").setLevel(logging.WARNING)
     c = config.ler(sys.argv[1] if len(sys.argv) > 1 else None)
     dados = c["servidor"]["dados"]
     banco = Banco(dados / "meddle.db")
-    servicos = Servicos([], c["reconhecimento"]["ordem"])  # os reconhecedores entram na próxima etapa
+    servicos = Servicos([Shazam()], c["reconhecimento"]["ordem"])  # a biblioteca e a letra entram nas próximas etapas
+    canal, ouvido = Canal(), Ouvido()
+    microfone = Microfone(ouvido, c["microfone"]["nome"])
+    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: microfone.ligado)
+    tarefas = [microfone.rodar, escuta.rodar] if c["microfone"]["ligado"] else []
     try:
-        web.run_app(criar(banco, Canal(), servicos, dados / "capas"), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
+        web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:
         banco.fechar()

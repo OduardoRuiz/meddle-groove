@@ -11,7 +11,8 @@ TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
 
 
-def criar(banco, canal, servicos, pasta_capas, sinal=5.0):
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=()):
+    """tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
     pasta_capas = Path(pasta_capas)
     pasta_capas.mkdir(parents=True, exist_ok=True)
     ligado_em = time.time()
@@ -35,13 +36,23 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0):
     async def saude(_):
         return web.json_response({
             "ligado_ha": round(time.time() - ligado_em), "telas": canal.telas, "estado": canal.estado["estado"],
+            "microfone": canal.estado["microfone"], "volume": escuta.volume() if escuta else None,
             "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "servicos": servicos.saude()})
 
     async def ao_desligar(_):
         canal.fechar()
 
+    async def trabalhar(_):
+        rodando = [asyncio.create_task(t()) for t in tarefas]
+        yield
+        for t in rodando:
+            t.cancel()
+        await asyncio.gather(*rodando, return_exceptions=True)
+        await servicos.fechar()
+
     app = web.Application()
     app[SINAL] = sinal
     app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.static("/capas", pasta_capas)])
     app.on_shutdown.append(ao_desligar)
+    app.cleanup_ctx.append(trabalhar)
     return app

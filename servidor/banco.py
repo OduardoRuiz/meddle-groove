@@ -46,6 +46,8 @@ CREATE TABLE historico (
     id INTEGER PRIMARY KEY AUTOINCREMENT, musica_id INTEGER REFERENCES musica ON DELETE CASCADE, sem_nome_id INTEGER REFERENCES sem_nome ON DELETE CASCADE,
     inicio REAL NOT NULL, tocou REAL NOT NULL DEFAULT 0, quem TEXT, CHECK ((musica_id IS NULL) <> (sem_nome_id IS NULL)));
 CREATE INDEX historico_inicio ON historico (inicio);
+""", """
+ALTER TABLE musica ADD COLUMN disco TEXT;  -- nome dito pelo reconhecedor, enquanto o disco não está cadastrado
 """]
 SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
 CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)
@@ -78,20 +80,26 @@ class Banco:
 
     # --- músicas ---
     def criar_musica(self, titulo, artista, origem="auto", **resto):
-        """resto: ano, duracao, capa, isrc."""
+        """resto: ano, duracao, capa, isrc, disco."""
         _origem(origem)
         if not titulo.strip() or not artista.strip():
             raise ValueError("música precisa de título e artista")
-        r = {k: resto.pop(k, None) for k in ("ano", "duracao", "capa", "isrc")}
+        r = {k: resto.pop(k, None) for k in ("ano", "duracao", "capa", "isrc", "disco")}
         if resto:
             raise TypeError(f"campos desconhecidos: {sorted(resto)}")
         with self.c:
             return self.c.execute(
-                "INSERT INTO musica (titulo, artista, nome_origem, ano, duracao, capa, isrc, criada_em) VALUES (?,?,?,?,?,?,?,?)",
-                (titulo.strip(), artista.strip(), origem, r["ano"], r["duracao"], r["capa"], r["isrc"], time.time())).lastrowid
+                "INSERT INTO musica (titulo, artista, nome_origem, ano, duracao, capa, isrc, disco, criada_em) VALUES (?,?,?,?,?,?,?,?,?)",
+                (titulo.strip(), artista.strip(), origem, r["ano"], r["duracao"], r["capa"], r["isrc"], r["disco"], time.time())).lastrowid
 
     def musica(self, musica_id):
         return self._um("SELECT * FROM musica WHERE id = ?", musica_id)
+
+    def achar_ou_criar(self, r):
+        """Id da música de um Resultado: pelo ISRC, que não muda se o dono corrigir o nome, ou pelo título e artista."""
+        m = (r.isrc and self._um("SELECT id FROM musica WHERE isrc = ? ORDER BY id", r.isrc)) or self._um(
+            "SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE ORDER BY id", r.titulo.strip(), r.artista.strip())
+        return m["id"] if m else self.criar_musica(r.titulo, r.artista, ano=r.ano, isrc=r.isrc, disco=r.disco)
 
     def renomear(self, musica_id, titulo, artista, origem):
         """Devolve False se o nome é do dono e quem pede é o automático."""
@@ -175,6 +183,11 @@ class Banco:
         with self.c:
             return self.c.execute("INSERT INTO historico (musica_id, inicio, tocou, quem) VALUES (?,?,?,?)", (musica_id, inicio, tocou, quem)).lastrowid
 
+    def tocou_ate(self, historico_id, hora):
+        """Atualiza quanto tocou. Grava de 10 em 10 segundos, para poupar o cartão."""
+        with self.c:
+            self.c.execute("UPDATE historico SET tocou = ? - inicio WHERE id = ? AND ? - inicio - tocou >= 10", (hora, historico_id, hora))
+
     # --- o que vai para as telas (STYLE.md, seção 12) ---
     def mensagem_musica(self, musica_id):
         m = self.musica(musica_id)
@@ -187,7 +200,7 @@ class Banco:
             letra = {"situacao": SITUACAO_NA_TELA[m["letra"]], "versos": [{
                 "id": f"V{v['numero']:02d}", "inicio": v["inicio"] if com_tempo else None, "fim": v["fim"] if com_tempo else None,
                 "original": v["original"], "traducao": None if rascunho else v["traducao"]} for v in self.versos(musica_id)]}
-        return {"tipo": "musica", "id": str(m["id"]), "titulo": m["titulo"], "artista": m["artista"], "disco": f and f["nome"],
+        return {"tipo": "musica", "id": str(m["id"]), "titulo": m["titulo"], "artista": m["artista"], "disco": f["nome"] if f else m["disco"],
                 "ano": m["ano"] or (f and f["ano"]), "faixa": f and f["numero"], "duracao": m["duracao"],
                 "capa": capa and f"/capas/{capa}", "letra": letra, "curiosidades": []}
 

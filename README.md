@@ -25,7 +25,8 @@ São amostras pequenas, e a vitrola de verdade ainda não foi testada. Para cheg
 leitura lenta do cartão: ver `testes/olaf_caixa`.
 
 ## Rodar o que já existe
-Por enquanto o servidor liga, guarda os dados e avisa as telas, mas **ainda não ouve nem reconhece**. Precisa de Python 3.12 ou mais novo.
+Por enquanto o servidor ouve pelo microfone do computador, reconhece pelo Shazam e mostra o nome da música. **Ainda não busca letra nem capa.**
+Precisa de Python 3.12 ou mais novo. O som fica só na memória: para o Shazam vai uma impressão dele, nunca o áudio.
 
 ```
 python -m venv .venv

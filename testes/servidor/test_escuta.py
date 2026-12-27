@@ -1,0 +1,204 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from servidor import banco as mod_banco
+from servidor.banco import Banco
+from servidor.canal import Canal
+from servidor.escuta import Escuta
+from servidor.ouvido import BLOCO, TAXA, Ouvido, variacao, volume
+from servidor.servicos import EmPausa, Resultado, Servicos
+from servidor.servicos.shazam import Shazam, _ler
+from shazamio.exceptions import RateLimited
+
+INICIO = 1_800_000_000.0
+G = np.random.default_rng(7)
+
+
+def musica(segundos):
+    """Som que muda de volume a cada 0,1 s, como música."""
+    x = G.standard_normal(int(segundos * TAXA)).astype(np.float32) * 0.1
+    return x * np.repeat(G.uniform(0.2, 1.5, len(x) // BLOCO + 1), BLOCO)[:len(x)]
+
+
+def ventilador(segundos, nivel=0.1):
+    return G.standard_normal(int(segundos * TAXA)).astype(np.float32) * nivel
+
+
+def silencio(segundos):
+    return ventilador(segundos, 0.0005)
+
+
+class Gabarito:
+    """Um serviço falso que responde o que o teste mandar, de acordo com a hora do som."""
+    nome, ritmo = "falso", 30
+
+    def __init__(self, responde):
+        self.responde, self.horas = responde, []
+
+    async def reconhecer(self, som):
+        self.horas.append(som.comeco - INICIO)
+        r = self.responde(som.comeco - INICIO)
+        if isinstance(r, Exception):
+            raise r
+        return r and Resultado("falso", r[1], 1.0, titulo=r[0], artista="Banda")
+
+
+class Base(unittest.IsolatedAsyncioTestCase):
+    def montar(self, responde):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.banco, self.canal, self.ouvido, self.mic = Banco(Path(t.name) / "m.db"), Canal(), Ouvido(), True
+        self.addCleanup(self.banco.fechar)
+        self.servico, self.hora, self.telas = Gabarito(responde), INICIO, []
+        self.escuta = Escuta(self.ouvido, Servicos([self.servico], ["falso"], relogio=lambda: self.hora), self.banco, self.canal, microfone=lambda: self.mic)
+
+    async def tocar(self, *sons):
+        for n, bloco in enumerate(np.split(x := np.concatenate(sons), range(BLOCO, len(x), BLOCO))):
+            self.hora += len(bloco) / TAXA
+            self.ouvido.receber(bloco, self.hora)
+            if n % 10 == 9:
+                await self.escuta.passo()
+                e = self.canal.estado["estado"]
+                if not self.telas or self.telas[-1] != e:
+                    self.telas.append(e)
+
+    def historico(self):
+        return [(self.banco.musica(h["musica_id"])["titulo"], round(h["tocou"])) for h in self.banco.c.execute("SELECT * FROM historico ORDER BY id")]
+
+
+class TesteEscuta(Base):
+    async def test_reconhece_confere_e_para(self):
+        self.montar(lambda t: ("A", t - 5))
+        await self.tocar(silencio(5), musica(80), silencio(12))
+        self.assertEqual(self.telas, ["espera", "ouvindo", "tocando", "espera"])
+        self.assertEqual(len(self.servico.horas), 3)
+        self.assertLess(self.servico.horas[0], 6.1)
+        self.assertTrue(all(b - a >= 30 for a, b in zip(self.servico.horas, self.servico.horas[1:])))
+        (titulo, tocou), = self.historico()
+        self.assertEqual(titulo, "A")
+        self.assertAlmostEqual(tocou, 80, delta=11)
+
+    async def test_silencio_e_ventilador_nao_consultam(self):
+        self.montar(lambda t: ("A", t))
+        await self.tocar(silencio(60), ventilador(60))
+        self.assertEqual(self.servico.horas, [])
+
+    async def test_som_misterioso_consulta_cada_vez_menos(self):
+        self.montar(lambda t: None)
+        await self.tocar(musica(900))
+        self.assertEqual(self.telas[-1], "desconhecida")
+        self.assertLessEqual(len(self.servico.horas), 7)
+        await self.tocar(silencio(3), musica(14))   # pausa: pode ser outra faixa
+        self.assertGreater(self.servico.horas[-1], 902)
+
+    async def test_troca_de_faixa(self):
+        self.montar(lambda t: ("A", t) if t < 60 else ("B", t - 62))
+        await self.tocar(musica(60), silencio(2), musica(60), silencio(12))
+        self.assertEqual([h[0] for h in self.historico()], ["A", "B"])
+        self.assertLess(self.servico.horas[2], 77)
+
+    async def test_faixa_seguinte_desconhecida_tira_a_letra_velha(self):
+        self.montar(lambda t: ("A", t) if t < 60 else None)
+        await self.tocar(musica(60), silencio(2), musica(35))
+        self.assertNotEqual(self.canal.estado["estado"], "tocando")
+
+    async def test_uma_falha_no_meio_nao_tira_a_musica(self):
+        self.montar(lambda t: None if 20 < t < 50 else ("A", t))
+        await self.tocar(musica(100))
+        self.assertEqual((self.telas[-1], len(self.historico())), ("tocando", 1))
+
+    async def test_salto_so_vale_confirmado(self):
+        self.montar(lambda t: ("A", t + (40 if 20 < t < 50 else 0)))   # refrão repetido engana uma vez
+        await self.tocar(musica(100))
+        self.assertAlmostEqual(self.canal.posicao["posicao"] - (self.canal.posicao["medida_em"] - INICIO), 0, delta=0.01)
+        self.montar(lambda t: ("A", t + (40 if t > 20 else 0)))        # a agulha pulou de verdade
+        await self.tocar(musica(100))
+        self.assertAlmostEqual(self.canal.posicao["posicao"] - (self.canal.posicao["medida_em"] - INICIO), 40, delta=0.01)
+
+    async def test_sem_internet_nao_diz_que_e_desconhecida(self):
+        self.montar(lambda t: OSError("sem rede"))
+        with self.assertLogs("servidor.servicos", "WARNING"):
+            await self.tocar(musica(200))
+        self.assertEqual(self.telas[-1], "procurando")
+
+    async def test_bloqueio_para_de_perguntar(self):
+        self.montar(lambda t: EmPausa(900))
+        await self.tocar(musica(300))
+        self.assertEqual(len(self.servico.horas), 1)
+
+    async def test_microfone_caiu(self):
+        self.montar(lambda t: ("A", t))
+        await self.tocar(musica(20))
+        self.mic = False
+        await self.escuta.passo()
+        self.assertEqual((self.canal.estado["estado"], self.canal.estado["microfone"]), ("espera", False))
+
+
+class TesteOuvido(unittest.TestCase):
+    def test_hora_certa_com_blocos_em_solucos(self):
+        o = Ouvido()
+        for n in range(1, 601):
+            o.receber(np.zeros(BLOCO, np.float32), INICIO + n * 0.1 + G.choice([0, 0.02, 0.15]))
+        self.assertAlmostEqual(o.agora, INICIO + 60, delta=0.03)
+        self.assertEqual((len(o.ultimos(12).amostras), len(o.ultimos(99).amostras)), (12 * TAXA, 40 * TAXA))
+        self.assertAlmostEqual(o.ultimos(12).comeco, INICIO + 48, delta=0.03)
+
+    def test_buraco_nao_junta_pedacos(self):
+        o = Ouvido()
+        for hora in (INICIO, INICIO + 0.1, INICIO + 60):
+            o.receber(np.zeros(BLOCO, np.float32), hora)
+        self.assertEqual(len(o.ultimos(40).amostras), BLOCO)
+
+    def test_medidas(self):
+        self.assertLess(variacao(ventilador(12)), 1.8)
+        self.assertGreater(variacao(musica(12)), 2.2)
+        self.assertAlmostEqual(volume(ventilador(1)), -20, delta=0.5)
+
+
+class TesteShazam(unittest.IsolatedAsyncioTestCase):
+    async def test_429_vira_pausa_cada_vez_maior(self):
+        class Bloqueado:
+            async def recognize(self, _): raise RateLimited("429")
+        s, o = Shazam(Bloqueado()), Ouvido()
+        o.receber(np.zeros(12 * TAXA, np.float32), INICIO)
+        for esperado in (900, 1800):
+            with self.assertRaises(EmPausa) as e:
+                await s.reconhecer(o.ultimos(12))
+            self.assertEqual(e.exception.segundos, esperado)
+
+    def test_ler_resposta(self):
+        self.assertIsNone(_ler({"matches": []}))
+        r = _ler({"matches": [{"offset": 44.0, "timeskew": 0.02}], "track": {"title": "T", "subtitle": "A", "isrc": "X", "sections": [
+            {"metadata": [{"title": "Álbum", "text": "D"}, {"title": "Lançamento", "text": "2025"}]}], "images": {"coverart": "u"}}})
+        self.assertEqual((r.posicao, r.velocidade, r.disco, r.ano, r.isrc, r.capa_url), (44.0, 1.02, "D", 2025, "X", "u"))
+
+
+class TesteBancoDaEscuta(unittest.TestCase):
+    def test_banco_da_versao_anterior_ganha_o_que_falta(self):
+        with tempfile.TemporaryDirectory() as t:
+            c = sqlite3.connect(Path(t) / "m.db")
+            c.executescript(mod_banco.MIGRACOES[0] + "PRAGMA user_version = 1;"
+                            "INSERT INTO musica (titulo, artista, nome_origem, criada_em) VALUES ('Velha', 'B', 'auto', 0);")
+            c.close()
+            b = Banco(Path(t) / "m.db")
+            self.assertEqual((b.musica(1)["titulo"], b.musica(1)["disco"]), ("Velha", None))
+            b.fechar()
+
+    def test_nao_repete_musica(self):
+        with tempfile.TemporaryDirectory() as t:
+            b = Banco(Path(t) / "m.db")
+            a = b.achar_ou_criar(Resultado("s", 0, titulo="Bug", artista="Fontaines D.C.", isrc="X1", disco="Romance"))
+            b.renomear(a, "Nome do dono", "Fontaines", "dono")
+            self.assertEqual(b.achar_ou_criar(Resultado("s", 0, titulo="Bug", artista="Fontaines D.C.", isrc="X1")), a)
+            self.assertEqual(b.achar_ou_criar(Resultado("s", 0, titulo="nome do dono ", artista="FONTAINES")), a)
+            self.assertNotEqual(b.achar_ou_criar(Resultado("s", 0, titulo="Outra", artista="Fontaines", isrc="X2")), a)
+            self.assertEqual(b.mensagem_musica(a)["disco"], "Romance")
+            b.fechar()
+
+
+if __name__ == "__main__":
+    unittest.main()

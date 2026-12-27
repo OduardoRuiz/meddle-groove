@@ -5,6 +5,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 PADRAO = {
     "servidor": {"endereco": "127.0.0.1", "porta": 8770, "dados": "dados"},
+    "microfone": {"ligado": True, "nome": "", "volume_minimo": -40.0},
     "reconhecimento": {"ordem": ["biblioteca", "shazam", "letra"]},
 }
 
