@@ -470,6 +470,7 @@ function medir() {
 }
 /* faixa da TV: no máximo 3 linhas equilibradas; o que passar disso termina em reticências */
 function quebraFaixa(tam, max) {
+  if (!M) return;
   [].forEach.call($('#faixaTxt').children, function (p, i) {
     var l = quebra(M.curios[i].texto, 400, tam, max);
     if (l.length > 3) { l = quebraEm(M.curios[i].texto.split(' '), 400, tam, max * .97).slice(0, 3); l[2] = l[2].replace(/[\s,.;:]+$/, '') + '…'; }
