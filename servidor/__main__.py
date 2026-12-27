@@ -15,7 +15,8 @@ from .chaves import Chaves, testar
 from .copias import Copias
 from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
-from .fila import Fila
+from .fila import CURIOSIDADES, TRADUCAO, Fila
+from .madrugada import Madrugada
 from .ouvido import Microfone, Ouvido
 from .painel import Painel
 from .servicos import Servicos
@@ -53,7 +54,9 @@ def ligar(c, copias):
     servicos = Servicos([s for s in (biblioteca, Shazam()) if s], c["reconhecimento"]["ordem"], chaves=chaves)
     canal, ouvido = Canal(), Ouvido()
     busca = Busca(banco, canal, dados / "capas", chaves=chaves)
-    fila = Fila(banco, canal, dados, chaves=chaves)
+    n = c["madrugada"]
+    madrugada = Madrugada(dados / "madrugada.json", n["hora"], n["ate"], {TRADUCAO: n["traducoes"], CURIOSIDADES: n["curiosidades"]}, n["cota_minima"]) if n["ligada"] else None
+    fila = Fila(banco, canal, dados, chaves=chaves, madrugada=madrugada)
     descobridor = biblioteca and Descobridor(banco, biblioteca, servicos, busca, dados / "sem_nome", *(
         (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])) if "letra" in c["reconhecimento"]["ordem"] else (None, None)), chaves=chaves)
     celular = Celular(ouvido)

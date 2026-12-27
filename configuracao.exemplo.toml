@@ -26,6 +26,14 @@ servidor = ""            # vazio: o servidor é este mesmo computador. Na TV Box
 chave = ""               # arquivo com a cópia da chave que o servidor criou. Vazio: dados/chave-do-ajudante.txt
 contato = ""             # página ou e-mail, mandado só para a Wikipedia: ela não atende programa sem contato. Vazio, ela fica de fora
 
+[madrugada]              # traduções e curiosidades saem de noite, para não gastar a cota do Gemini de dia. De dia, só a tradução da música na tela
+ligada = true            # false: tudo sai assim que a música é aprendida
+hora = 2                 # das 2 às 6 da manhã, no relógio do servidor
+ate = 6
+traducoes = 200          # músicas por noite, no máximo
+curiosidades = 30        # cada uma gasta umas 3 chamadas
+cota_minima = 30         # para quando restar esta porcentagem da cota da semana
+
 [backup]                 # todo dia às 04:00, em dados/backups
 outra_pasta = ""         # uma segunda cópia, de preferência em outro disco. Ex.: "D:/Backup Meddle"
 

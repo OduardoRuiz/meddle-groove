@@ -29,7 +29,9 @@ def _nomes(m):
 
 
 class Fila:
-    def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0, chaves=None):
+    def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0, chaves=None, madrugada=None):
+        """madrugada: servidor/madrugada.py. Sem ela, tudo sai assim que aparece."""
+        self.madrugada = madrugada
         self.chaves = chaves or Chaves()
         self.banco, self.canal, self.relogio, self.olhar = banco, canal, relogio, olhar
         self._fora = {}            # {(serviço, música): hora em que pode sair de novo}: já está com um ajudante, ou falhou há pouco
@@ -42,7 +44,10 @@ class Fila:
 
     def saude(self):
         return {"ligado": self.relogio() - self._visto < ESPERA * 2, "falhando": len(self._falhas), "sem_traducao": len(tradutor.faltam(self.banco)), "sem_curiosidades": len(self._sem_curiosidades()),
-                "cota": self._cota if self.relogio() - self._cota_em < COTA_VELHA else None}
+                "cota": self._cota_de_agora(), "madrugada": self.madrugada and self.madrugada.saude(self._cota_de_agora())}
+
+    def _cota_de_agora(self):
+        return self._cota if self.relogio() - self._cota_em < COTA_VELHA else None
 
     # --- a conversa ---
     async def _porta(self, pedido):
@@ -64,6 +69,8 @@ class Fila:
             if achou := self._proxima(pedido.path.endswith("/traducao")):
                 servico, m, versos = achou
                 self._fora[servico, m["id"]] = self.relogio() + COM_ELE
+                if self.madrugada and not self._na_vez(servico, m["id"]):
+                    self.madrugada.contar(servico)
                 return self._responder(pedido, {"servico": servico, "musica": m["id"], "nomes": _nomes(m)} | ({"versos": tradutor.versos_do_pedido(m, versos)} if versos else {}))
             await asyncio.sleep(self.olhar)
         return self._responder(pedido)
@@ -105,13 +112,24 @@ class Fila:
         return self._responder(pedido, {"salvos": salvos})
 
     # --- o que falta ---
+    def _na_tela(self):
+        return self.canal.musica and int(self.canal.musica["id"])
+
+    def _na_vez(self, servico, id_):
+        """A tradução da música que está na tela não espera a madrugada nem entra na conta dela."""
+        return servico == TRADUCAO and id_ == self._na_tela()
+
     def _sem_curiosidades(self):
         return self.banco.sem_curiosidades(self.relogio() - NADA)
 
     def _proxima(self, so_traducao=False):
-        """Primeiro a que está tocando, depois a mais nova. Na mesma música, a tradução vai antes."""
-        agora, na_tela = self.relogio(), self.canal.musica and int(self.canal.musica["id"])
+        """Primeiro a que está tocando, depois a mais nova. Na mesma música, a tradução vai antes. Com a madrugada, o resto espera a noite."""
+        agora, na_tela = self.relogio(), self._na_tela()
         tudo = [(TRADUCAO, m, versos) for m, versos in tradutor.faltam(self.banco) if self.chaves.ligado("traducao")] + ([] if so_traducao or not self.chaves.ligado("curiosidades") else [(CURIOSIDADES, m, None) for m in self._sem_curiosidades()])
+        if self.madrugada:
+            cota = self._cota_de_agora()
+            podem = {s for s in (TRADUCAO, CURIOSIDADES) if self.madrugada.deixa(s, cota)}
+            tudo = [x for x in tudo if x[0] in podem or self._na_vez(x[0], x[1]["id"])]
         return max((x for x in tudo if self._fora.get((x[0], x[1]["id"]), 0) <= agora),
                    key=lambda x: (x[1]["id"] == na_tela, x[0] == TRADUCAO, x[1]["id"]), default=None)
 

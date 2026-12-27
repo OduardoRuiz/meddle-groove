@@ -20,7 +20,8 @@ from servidor.banco import Banco  # noqa: E402
 from servidor.busca import Busca  # noqa: E402
 from servidor.canal import Canal  # noqa: E402
 from servidor.chaves import Chaves  # noqa: E402
-from servidor.fila import Fila  # noqa: E402
+from servidor.fila import CURIOSIDADES, TRADUCAO, Fila  # noqa: E402
+from servidor.madrugada import Madrugada  # noqa: E402
 from servidor.painel import Painel  # noqa: E402
 from servidor.web import criar  # noqa: E402
 
@@ -112,7 +113,8 @@ def main():
         return web.Response(text="ok")
 
     chaves = Chaves(Path(pasta.name) / "servicos-desligados.json")
-    servicos, busca, fila = SemServicos(), Busca(banco, canal, Path(pasta.name) / "capas", chaves=chaves), Fila(banco, canal, pasta.name, chaves=chaves)
+    servicos, busca, fila = SemServicos(), Busca(banco, canal, Path(pasta.name) / "capas", chaves=chaves), Fila(banco, canal, pasta.name, chaves=chaves, madrugada=Madrugada(Path(pasta.name) / "madrugada.json", 2, 6, {TRADUCAO: 200, CURIOSIDADES: 30}, 30))
+    fila.madrugada._feito = {"dia": "2026-12-27", "saiu": {TRADUCAO: 142, CURIOSIDADES: 30}}
     fila._cota = {"semana": {"resta": .83, "volta": time.time() + 6 * 86400}, "cinco_horas": {"resta": .18, "volta": time.time() + 4000}}
     app = criar(banco, canal, servicos, Path(pasta.name) / "capas", escuta=EscutaFalsa(canal), painel=Painel(banco, canal, pasta.name, busca=busca, chaves=chaves, testar=teste_falso), fila=fila, busca=busca,
                 aparelho=lambda: medir(pasta.name) | ({"temperatura": 86} if servicos.mal else {}))
