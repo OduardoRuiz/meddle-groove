@@ -6,10 +6,12 @@ volta. É o PC que chama, então o firewall dele continua fechado. Com o PC desl
 O pedido à IA é montado aqui: do servidor vêm só os nomes e os versos. Cada chamada ao agy fica escrita por inteiro em dados/registro-agy, um arquivo por mês.
 Só a consulta da cota fica fora do registro: ela não manda nada à IA e se repete a cada 5 minutos."""
 import asyncio
+import base64
 import itertools
 import json
 import logging
 import secrets
+import tempfile
 import time
 from pathlib import Path
 
@@ -17,12 +19,14 @@ import aiohttp
 
 from . import assinatura, config
 from .curioso import abrir_todas, curiosidades
-from .descobridor import Pesquisa, rodar_programa
+from .descobridor import Pesquisa, Transcritor, rodar_programa
 from .fila import COTA, CURIOSIDADES, ESPERA, TRADUCAO
+from .no_pc import OUVIR, PROCURAR
 from .tradutor import REGRAS
 
 log = logging.getLogger(__name__)
-CAMINHOS = ("/ajudante/traducao", "/ajudante/pedido", "/ajudante/pedido")     # três ao mesmo tempo; a primeira só traduz
+DESCOBRIR = "/ajudante/descobrir"     # o servidor da TV Box pede para ouvir a letra e pesquisar o nome
+CAMINHOS = ("/ajudante/traducao", "/ajudante/pedido", "/ajudante/pedido", DESCOBRIR)     # ao mesmo tempo; a primeira só traduz
 PAUSA, PAUSA_MAXIMA = 15, 1800      # segundos depois de um erro. Dobra a cada erro seguido, para não gastar cota à toa
 VER_COTA = 300                      # segundos entre duas olhadas na cota. Olhar não gasta
 ESQUEMA = json.dumps({"type": "object", "properties": {"versos": {"type": "array", "items": {
@@ -85,10 +89,10 @@ class Registro:
 
 
 class Ajudante:
-    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas, cota=None):
+    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas, cota=None, transcritor=None):
         """cota: função que devolve o que ler_cota devolve."""
         self.servidor, self.chave, self.rodar, self.registro, self.pausa = servidor.rstrip("/"), chave, rodar, registro, pausa
-        self.abrir, self.cota, self._erros, self._ligado = abrir, cota, 0, None
+        self.abrir, self.cota, self.transcritor, self._erros, self._ligado = abrir, cota, transcritor, 0, None
 
     def _situacao(self, ligado, motivo=""):
         if ligado != self._ligado:
@@ -119,18 +123,33 @@ class Ajudante:
             return {"curiosidades": await curiosidades(rodar, m, self.abrir), "nomes": m}
         raise ValueError(f"não conheço o serviço {servico}")
 
+    async def _descobrir(self, d):
+        """O que o servidor não consegue fazer sozinho para achar o nome de uma música."""
+        if d["servico"] == PROCURAR:
+            return await Pesquisa.ler(lambda texto, esquema: self.registro.chamar(self.rodar, texto, esquema, f"procura pela letra | pedida por {self.servidor}"), d["texto"])
+        if d["servico"] != OUVIR:
+            raise ValueError(f"não conheço o serviço {d['servico']}")
+        if not self.transcritor:
+            raise OSError("sem o Whisper neste computador")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
+            arquivos = [Path(pasta) / f"{n}.wav" for n in range(len(d["sons"]))]
+            for a, som in zip(arquivos, d["sons"]):
+                a.write_bytes(base64.b64decode(som))
+            return await self.transcritor.transcrever(arquivos)
+
     async def uma(self, sessao, caminho=CAMINHOS[-1]):
         """Espera um pedido e responde. Devolve se correu bem."""
         try:
             if not (d := await self._falar(sessao, "GET", caminho, espera=ESPERA + 15)):
                 return True
-            titulo = d["nomes"]["titulo"]
+            descoberta = "pedido" in d
+            titulo, dono = ("sem nome", {"pedido": d["pedido"]}) if descoberta else (d["nomes"]["titulo"], {"musica": d["musica"]})
             try:
-                volta, bem = await self._fazer(d), True
+                volta, bem = {"achado": await self._descobrir(d)} if descoberta else await self._fazer(d), True
             except Exception as erro:
                 log.warning("%s: %r", titulo, erro)
                 volta, bem = {"erro": repr(erro)[:200]}, False
-            salvos = (await self._falar(sessao, "POST", "/ajudante/resposta", {"musica": d["musica"], "servico": d["servico"]} | volta))["salvos"]
+            salvos = (await self._falar(sessao, "POST", "/ajudante/resposta", dono | {"servico": d["servico"]} | volta))["salvos"]
             if bem:
                 log.info("%s, %s: %d", titulo, d["servico"], salvos)
             return bem
@@ -182,7 +201,7 @@ def main():
     try:
         asyncio.run(Ajudante(c["ajudante"]["servidor"] or f"http://127.0.0.1:{c['servidor']['porta']}", assinatura.ler(arquivo), rodar,
                              Registro(c["servidor"]["dados"] / "registro-agy"),
-                             abrir=lambda links: abrir_todas(links, c["ajudante"]["contato"]), cota=cota).rodar_sempre())
+                             abrir=lambda links: abrir_todas(links, c["ajudante"]["contato"]), cota=cota, transcritor=Transcritor.achar(c["letra"])).rodar_sempre())
     except KeyboardInterrupt:
         pass
 

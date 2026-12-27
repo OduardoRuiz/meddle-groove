@@ -3,6 +3,7 @@ entra música nova, o pedido sai por essa ligação. Com o PC desligado, tudo es
 import asyncio
 import json
 import logging
+import secrets
 import time
 from datetime import datetime
 from pathlib import Path
@@ -31,7 +32,7 @@ def _nomes(m):
 class Fila:
     def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0, chaves=None, madrugada=None):
         """madrugada: servidor/madrugada.py. Sem ela, tudo sai assim que aparece."""
-        self.madrugada = madrugada
+        self.madrugada, self._pedidos = madrugada, {}
         self.chaves = chaves or Chaves()
         self.banco, self.canal, self.relogio, self.olhar = banco, canal, relogio, olhar
         self._fora = {}            # {(serviço, música): hora em que pode sair de novo}: já está com um ajudante, ou falhou há pouco
@@ -39,11 +40,14 @@ class Fila:
         self._porteiro = assinatura.Porteiro(assinatura.criar_ou_ler(Path(pasta) / "chave-do-ajudante.txt"))
 
     def rotas(self):
-        return [web.get("/ajudante/traducao", self.entregar), web.get("/ajudante/pedido", self.entregar), web.post("/ajudante/resposta", self.receber),
+        return [web.get("/ajudante/traducao", self.entregar), web.get("/ajudante/pedido", self.entregar), web.get("/ajudante/descobrir", self.entregar_descoberta), web.post("/ajudante/resposta", self.receber),
                 web.post(COTA, self.receber_cota)]
 
+    def ligado(self):
+        return self.relogio() - self._visto < ESPERA * 2
+
     def saude(self):
-        return {"ligado": self.relogio() - self._visto < ESPERA * 2, "falhando": len(self._falhas), "sem_traducao": len(tradutor.faltam(self.banco)), "sem_curiosidades": len(self._sem_curiosidades()),
+        return {"ligado": self.ligado(), "falhando": len(self._falhas), "sem_traducao": len(tradutor.faltam(self.banco)), "sem_curiosidades": len(self._sem_curiosidades()),
                 "cota": self._cota_de_agora(), "madrugada": self.madrugada and self.madrugada.saude(self._cota_de_agora())}
 
     def _cota_de_agora(self):
@@ -75,6 +79,34 @@ class Fila:
             await asyncio.sleep(self.olhar)
         return self._responder(pedido)
 
+    # --- o que o descobridor pede ao PC (servidor/no_pc.py) ---
+    async def pedir_ao_pc(self, servico, dados, limite):
+        """Espera o PC responder. TimeoutError se ele não vier, ou sumir no meio."""
+        n = secrets.token_hex(8)
+        self._pedidos[n] = {"servico": servico, "dados": dados, "volta": asyncio.get_running_loop().create_future(), "levado": False}
+        try:
+            return await asyncio.wait_for(self._pedidos[n]["volta"], limite)
+        finally:
+            del self._pedidos[n]
+
+    async def entregar_descoberta(self, pedido):
+        await self._porta(pedido)
+        fim = time.monotonic() + ESPERA
+        while time.monotonic() < fim and pedido.transport and not pedido.transport.is_closing():
+            for n, p in self._pedidos.items():
+                if not p["levado"]:
+                    p["levado"] = True
+                    return self._responder(pedido, {"servico": p["servico"], "pedido": n} | p["dados"])
+            await asyncio.sleep(self.olhar)
+        return self._responder(pedido)
+
+    def _descobriu(self, d):
+        """Uma resposta que chegou tarde não encontra mais o pedido: não faz mal, ele será feito de novo."""
+        if (p := self._pedidos.get(d["pedido"])) and not p["volta"].done():
+            p["volta"].set_exception(OSError(f"no PC: {str(d['erro'])[:200]}")) if "erro" in d else p["volta"].set_result(d["achado"])
+            return 1
+        return 0
+
     async def receber_cota(self, pedido):
         """Quanto resta do agy, para a tela de Saúde. resta: de 0 a 1. volta: hora em que a cota se renova."""
         await self._porta(pedido)
@@ -91,6 +123,8 @@ class Fila:
         await self._porta(pedido)
         try:
             d = await pedido.json()
+            if "pedido" in d:
+                return self._responder(pedido, {"salvos": self._descobriu(d)})
             id_, servico = int(d["musica"]), d["servico"]
             if "erro" in d:
                 falta = str(d["erro"])[:200] or "sem detalhe"

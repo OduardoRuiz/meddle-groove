@@ -102,11 +102,18 @@ class Pesquisa:
         programa = c["agy"] or shutil.which("agy") or (costume if costume.is_file() else None)
         return cls(programa, Path(tempfile.gettempdir()) / "meddle_groove_vazia") if programa else None
 
+    async def _rodar(self, texto, esquema):
+        self.pasta.mkdir(parents=True, exist_ok=True)     # pasta vazia: ele lê os arquivos de onde roda
+        return await rodar_programa([self.programa, "-p", texto, "--model", "gemini-4-hydrogen-low", "--mode", "plan",
+                                     "--output-format", "json", "--json-schema", esquema, "--print-timeout", "60s"], 90, self.pasta)
+
     async def procurar(self, texto):
         """(título, artista), ou None se não achou."""
-        self.pasta.mkdir(parents=True, exist_ok=True)     # pasta vazia: ele lê os arquivos de onde roda
-        r = json.loads(await rodar_programa([self.programa, "-p", self.PEDIDO + texto[:2000], "--model", "gemini-4-hydrogen-low", "--mode", "plan",
-                                             "--output-format", "json", "--json-schema", self.ESQUEMA, "--print-timeout", "60s"], 90, self.pasta))
+        return await self.ler(self._rodar, texto)
+
+    @classmethod
+    async def ler(cls, rodar, texto):
+        r = json.loads(await rodar(cls.PEDIDO + texto[:2000], cls.ESQUEMA))
         achado = r.get("structured_output")
         if r.get("status") != "SUCCESS" or not isinstance(achado, dict):
             raise OSError(f"o agy não respondeu: {r.get('status')}")
@@ -440,5 +447,5 @@ class Descobridor:
 
     def saude(self):
         falta = [n for n, x in (("o Whisper", self.transcritor), ("o agy", self.pesquisa)) if not x]
-        estado = "nao_instalado" if falta else "falha" if self._motivo else "ok"
+        estado = "nao_instalado" if falta else "pausa" if getattr(self.transcritor, "esperando", False) else "falha" if self._motivo else "ok"
         return {"nome": "letra", "estado": estado, "desde": None, "motivo": "falta " + " e ".join(falta) if falta else self._motivo}

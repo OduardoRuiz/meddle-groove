@@ -10,10 +10,11 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from servidor import assinatura, curioso, fila
+from servidor import assinatura, curioso, fila, no_pc
 from servidor.ajudante import Ajudante, Registro, ler_cota
 from servidor.banco import Banco
 from servidor.canal import Canal
+from servidor.descobridor import Adiar
 from servidor.servicos import Servicos
 from servidor.fila import CURIOSIDADES, TRADUCAO, Fila
 from servidor.web import criar
@@ -80,6 +81,48 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.fila.saude()["cota"])
         async with aiohttp.ClientSession() as s:          # sem a chave, ninguém muda o número
             self.assertEqual((await s.post(self.site.make_url(fila.COTA), json={})).status, 403)
+
+    # --- o que a TV Box pede para achar o nome de uma música ---
+    async def test_a_letra_e_ouvida_e_pesquisada_no_pc(self):
+        class Ouvinte:
+            async def transcrever(self, arquivos):
+                return [[[0, 2.5, str(len(a.read_bytes()))]] for a in arquivos]
+        som = self.pasta / "x.wav"
+        som.write_bytes(b"um som" * 400_000)          # maior que o limite comum de uma mensagem
+        ouvir, procurar = no_pc.Transcritor(self.fila), no_pc.Pesquisa(self.fila)
+        with self.assertRaises(Adiar):                 # PC desligado: espera, sem contar falha
+            await ouvir.transcrever([som])
+        self.assertTrue(ouvir.esperando)
+        self.ajudante.transcritor = Ouvinte()
+        await self.ligar()
+        await self.ate(self.fila.ligado)
+        self.assertEqual(await ouvir.transcrever([som, som]), [[[0.0, 2.5, "2400000"]]] * 2)
+
+        async def agy(texto, esquema):
+            self.pedidos.append(texto)
+            return json.dumps({"status": "SUCCESS", "structured_output": self.achado})
+        self.ajudante.rodar, self.achado = agy, {"artista": "Banda", "musica": "Canção"}
+        self.assertEqual(await procurar.procurar("a letra ouvida"), ("Canção", "Banda"))
+        self.achado = {"artista": "", "musica": ""}
+        self.assertIsNone(await procurar.procurar("outra"))
+        self.assertIn("a letra ouvida", next((self.pasta / "registro").iterdir()).read_text("utf8"))      # fica no registro do dono
+        self.assertEqual(self.fila._pedidos, {})
+
+    async def test_defeito_no_pc_conta_como_falha(self):
+        await self.ligar()
+        await self.ate(self.fila.ligado)
+        som = self.pasta / "x.wav"
+        som.write_bytes(b"x")
+        with self.assertRaisesRegex(OSError, "sem o Whisper"):
+            await no_pc.Transcritor(self.fila).transcrever([som])
+
+    async def test_pc_que_some_no_meio_adia(self):
+        self.fila._visto = self.hora
+        antes, no_pc.DEMORA[no_pc.PROCURAR] = no_pc.DEMORA[no_pc.PROCURAR], 0.05
+        self.addCleanup(no_pc.DEMORA.update, {no_pc.PROCURAR: antes})
+        with self.assertRaises(Adiar):
+            await no_pc.Pesquisa(self.fila).procurar("x")
+        self.assertEqual(self.fila._pedidos, {})
 
     async def test_musica_nova_e_traduzida_e_chega_na_tela(self):
         await self.ligar()

@@ -17,6 +17,7 @@ volume_minimo = -45.0    # como o de cima, para este aparelho. Acima de -45 vira
 combinacoes = 5          # 2 na TV Box: consulta bem mais rápida e quase igual
 
 [letra]                  # descobrir pela letra a música que ninguém reconhece. Vazio: procura nos lugares de costume
+no_pc = false            # true na TV Box: quem ouve a letra e pesquisa é o PC do ajudante. Com ele desligado, a música espera
 whisper = ""             # o Python que tem o faster-whisper
 modelo = ""              # pasta do modelo large-v3-turbo
 agy = ""                 # o programa do Gemini que pesquisa na internet
