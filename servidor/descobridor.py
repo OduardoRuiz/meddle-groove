@@ -235,7 +235,7 @@ class Descobridor:
         s = self.banco.sem_nome(id_)      # a internet demora: a letra ou o dono podem ter respondido nesse meio tempo
         if s is None or self._letra_discorda(s, f) or self._recusou_faixa(id_, f):
             return
-        r = Resultado("playlist", 0.0, titulo=f["titulo"], artista=f["artista"], disco=f["disco"], ano=ano, capa_url=capa)
+        r = Resultado("playlist", 0.0, titulo=f["titulo"], artista=self.banco.grafia_da_banda(f["artista"]), disco=f["disco"], ano=ano, capa_url=capa)
         musica = self.banco.achar_parecida(f["chave"], ordem.chave) or self.banco.achar_ou_criar(r)
         self.banco.completar(musica, duracao=f["segundos"], capa_url=capa)
         self._batizar(id_, musica, ponto or 0.0, "playlist")

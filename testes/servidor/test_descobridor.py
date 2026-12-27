@@ -249,6 +249,7 @@ class TesteDescobridor(unittest.IsolatedAsyncioTestCase):
         await self.d.pela_ordem()
         m = self.banco.c.execute("SELECT * FROM musica WHERE titulo = 'Canção'").fetchone()
         i = self.banco.c.execute("SELECT * FROM impressao").fetchone()
+        self.assertEqual(m["artista"], "BANDA")              # como já estava escrita aqui
         self.assertEqual((self.banco.sem_nome(id_), m["disco"], m["duracao"], i["musica_id"], i["inicio"]), (None, "Disco da lista", 91.0, m["id"], 0))
         self.assertEqual(self.banco.c.execute("SELECT quem FROM historico WHERE musica_id = ?", (m["id"],)).fetchone()[0], "playlist")
         self.assertEqual(self.arquivos(), [])

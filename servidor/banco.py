@@ -428,6 +428,11 @@ class Banco:
         """O id da música cujo nome só muda no jeito de escrever, ou None."""
         return next((m["id"] for m in self.c.execute("SELECT id, titulo, artista FROM musica") if fazer_chave(m["titulo"], m["artista"]) == chave), None)
 
+    def grafia_da_banda(self, artista):
+        """Como a banda já está escrita aqui, se só mudarem as maiúsculas."""
+        a = self._um("SELECT artista FROM musica WHERE artista = ? COLLATE NOCASE ORDER BY id", artista)
+        return a["artista"] if a else artista
+
     def vezes_sem_nome(self, sem_nome_id):
         return [h["id"] for h in self.c.execute("SELECT id FROM historico WHERE sem_nome_id = ?", (sem_nome_id,))]
 
