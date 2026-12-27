@@ -14,6 +14,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .letras import sem_remaster
 from .lingua import e_portugues
 from .versos import codigo, marca
 
@@ -435,7 +436,7 @@ class Banco:
             letra = {"situacao": SITUACAO_NA_TELA[m["letra"]], "versos": [{
                 "id": f"V{v['numero']:02d}", "inicio": v["inicio"] if com_tempo else None, "fim": v["fim"] if com_tempo else None,
                 "original": v["original"], "traducao": None if rascunho else v["traducao"]} for v in self.versos(musica_id)]}
-        return {"tipo": "musica", "id": str(m["id"]), "titulo": m["titulo"], "artista": m["artista"], "disco": f["nome"] if f else m["disco"],
+        return {"tipo": "musica", "id": str(m["id"]), "titulo": sem_remaster(m["titulo"]), "artista": m["artista"], "disco": f["nome"] if f else sem_remaster(m["disco"]),
                 "ano": m["ano"] or (f and f["ano"]), "faixa": f and f["numero"], "duracao": m["duracao"],
                 "capa": capa and f"/capas/{capa}", "letra": letra,
                 "curiosidades": [{k: c[k] for k in ("texto", "fonte", "link")} for c in json.loads(m["curiosidades"] or "[]")]}

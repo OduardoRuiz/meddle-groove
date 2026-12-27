@@ -64,6 +64,15 @@ def simples(texto):
     return " ".join(re.sub(r"[^\w\s]", "", "".join(c for c in t if not unicodedata.combining(c)).replace("&", " and ")).split())
 
 
+# "(2014 Remaster)", "[Remastered]", "- Remastered 2009". Remix, ao vivo e acústica ficam: são outra gravação
+REMASTER = re.compile(r"\s*[(\[][^()\[\]]*\bre-?master[^()\[\]]*[)\]]|\s+[-–]\s+(?:[^-–]*\s)?re-?master.*$", re.I)
+
+
+def sem_remaster(nome):
+    """O nome como aparece nas telas. No banco fica o que o reconhecedor disse."""
+    return nome and (REMASTER.sub("", nome).strip() or nome)
+
+
 def titulo_base(titulo):
     return SOBRA.sub("", titulo).strip() or titulo
 

@@ -10,7 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from servidor.banco import Banco
 from servidor.canal import Canal
-from servidor.letras import ler_colado, ler_lrc
+from servidor.letras import ler_colado, ler_lrc, sem_remaster
 from servidor.lingua import e_portugues
 from servidor.painel import API, Painel
 from servidor.servicos import Servicos
@@ -150,6 +150,18 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.trecho.exists())
 
     # --- nomes ---
+    async def test_remaster_nao_aparece(self):
+        for nome, na_tela in {"Live Forever (Remaster)": "Live Forever", "Definitely Maybe (2014 Remaster)": "Definitely Maybe", "Heroes - 2017 Remaster": "Heroes",
+                              "Money - Remastered 2011": "Money", "Harbor (Deluxe) [Remastered]": "Harbor (Deluxe)", "Alive (Live / Remastered)": "Alive",
+                              "I Follow Rivers (The Magician Remix)": "I Follow Rivers (The Magician Remix)", "Master of Puppets": "Master of Puppets",
+                              "Jay-Z - Remaster": "Jay-Z", "(Remaster)": "(Remaster)", None: None}.items():
+            self.assertEqual(sem_remaster(nome), na_tela)
+        id_ = self.banco.criar_musica("Tideline (Remaster)", "Banda", disco="Harbor (2014 Remaster)")
+        for r in (self.banco.mensagem_musica(id_), (await self.pede("GET", f"/musica/{id_}"))[1],
+                  next(m for m in (await self.pede("GET", "/tudo"))[1]["musicas"] if m["id"] == id_)):
+            self.assertEqual((r["titulo"], r["disco"]), ("Tideline", "Harbor"))
+        self.assertEqual(self.banco.musica(id_)["titulo"], "Tideline (Remaster)")       # no banco, inteiro: é por ele que a música é achada de novo
+
     async def test_corrigir_nome(self):
         self.assertEqual((await self.pede("POST", f"/musica/{self.id}/nome", titulo=" ", artista="B"))[0], 400)
         self.assertEqual((await self.pede("POST", f"/musica/{self.id}/nome", titulo="A", artista="B", ano="74"))[0], 400)

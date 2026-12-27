@@ -15,7 +15,7 @@ from aiohttp import web
 
 from . import tradutor
 from .conferir import posicao_inicial
-from .letras import calcular_fins, ler_colado
+from .letras import calcular_fins, ler_colado, sem_remaster
 from .senha import MINIMO, Senha
 
 log = logging.getLogger(__name__)
@@ -170,7 +170,7 @@ class Painel:
         if m["duracao"]:
             ouvido = round(100 - 100 * sum(b - a for a, b in self.banco.falta_aprender(m["id"], 0, m["duracao"])) / m["duracao"])
         return {k: m[k] for k in ("id", "titulo", "artista", "disco", "ano", "duracao", "letra")} | {
-            "capa": m["capa"] and f"/capas/{m['capa']}", "traducao": self._traducao(m, faltam), "faltam": faltam, "ouvido": ouvido}
+            "titulo": sem_remaster(m["titulo"]), "disco": sem_remaster(m["disco"]), "capa": m["capa"] and f"/capas/{m['capa']}", "traducao": self._traducao(m, faltam), "faltam": faltam, "ouvido": ouvido}
 
     async def tudo(self, pedido):
         faltam = dict(self.banco.c.execute("SELECT musica_id, count(*) FROM verso WHERE traducao IS NULL GROUP BY musica_id").fetchall())
@@ -188,7 +188,7 @@ class Painel:
     def _pistas(self, s):
         partes = json.loads(s["transcricao"] or "[]")
         return {"id": s["id"], "ouvida_em": s["ouvida_em"], "tocou": s["tocou"], "trecho": bool(s["trecho"]),
-                "antes": s["antes"] and {"titulo": s["antes"], "artista": s["antes_de"]},
+                "antes": s["antes"] and {"titulo": sem_remaster(s["antes"]), "artista": s["antes_de"]},
                 "ouvi": " / ".join(filter(None, (" ".join(t for *_, t in p) for p in partes))), "palpite": json.loads(s["palpite"] or "null")}
 
     async def musica(self, pedido):
