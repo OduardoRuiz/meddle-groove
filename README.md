@@ -3,7 +3,7 @@
 Um aparelho para a sala que escuta a música tocando no ambiente (vitrola, CD, caixa Bluetooth) e mostra capa, artista e a letra no tempo certo,
 verso a verso, com tradução.
 
-> **Em construção.** O servidor, o app do celular, a tela e o painel já funcionam, com o servidor numa TV Box. Falta abrir a tela na TV e a prova de uso longo.
+> **Em construção.** O servidor, o app do celular, a tela e o painel já funcionam, com o servidor numa TV Box. O botão que abre a tela na TV LG está pronto. Falta a prova de uso longo.
 
 ## A ideia
 1. Um microfone ouve uns 10 segundos.

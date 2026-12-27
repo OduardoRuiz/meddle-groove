@@ -57,6 +57,19 @@ class EscutaFalsa:
         return bool(self.canal.musica) and self.canal.musica["id"] == str(id_) and self.ouvir_de_novo()
 
 
+class TvFalsa:
+    """/cena?tv=pergunta|sem_tv|recusou|falhou|aberta escolhe o que a TV responde. Nada chega à TV de verdade."""
+    vai, perguntou = "aberta", False
+
+    async def abrir(self):
+        await asyncio.sleep(1 if not self.perguntou else 4)
+        self.perguntou = self.vai == "pergunta" and not self.perguntou
+        return "pergunta" if self.perguntou else "aberta" if self.vai == "pergunta" else self.vai
+
+    async def fechar(self):
+        pass
+
+
 async def teste_falso(nome):
     """Nada sai para a internet."""
     await asyncio.sleep(0.6)
@@ -80,7 +93,9 @@ def main():
     async def cena(pedido):
         q = pedido.query
         em = float(q.get("em", 0))
-        if "saude" in q:
+        if "tv" in q:
+            TvFalsa.vai = q["tv"]
+        elif "saude" in q:
             SemServicos.mal = q["saude"] == "mal"
             fila._visto = fila._cota_em = time.time() + (-9999 if servicos.mal else 3600)
             busca._estado["lrclib"].update(estado="falha" if servicos.mal else "ok", desde=time.time() - 90000)
@@ -116,7 +131,7 @@ def main():
     servicos, busca, fila = SemServicos(), Busca(banco, canal, Path(pasta.name) / "capas", chaves=chaves), Fila(banco, canal, pasta.name, chaves=chaves, madrugada=Madrugada(Path(pasta.name) / "madrugada.json", 2, 6, {TRADUCAO: 200, CURIOSIDADES: 30}, 30))
     fila.madrugada._feito = {"dia": "2026-12-27", "saiu": {TRADUCAO: 142, CURIOSIDADES: 30}}
     fila._cota = {"semana": {"resta": .83, "volta": time.time() + 6 * 86400}, "cinco_horas": {"resta": .18, "volta": time.time() + 4000}}
-    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", escuta=EscutaFalsa(canal), painel=Painel(banco, canal, pasta.name, busca=busca, chaves=chaves, testar=teste_falso), fila=fila, busca=busca,
+    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", escuta=EscutaFalsa(canal), painel=Painel(banco, canal, pasta.name, busca=busca, chaves=chaves, testar=teste_falso), fila=fila, busca=busca, tv=TvFalsa(),
                 aparelho=lambda: medir(pasta.name) | ({"temperatura": 86} if servicos.mal else {}))
     app.router.add_get("/cena", cena)
     web.run_app(app, host="127.0.0.1", port=8771, print=None)

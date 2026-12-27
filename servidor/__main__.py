@@ -23,6 +23,7 @@ from .painel import Painel
 from .servicos import Servicos
 from .servicos.biblioteca import Biblioteca, achar_programa
 from .servicos.shazam import Shazam
+from .tv import Tv
 from .web import criar
 
 
@@ -72,7 +73,7 @@ def ligar(c, copias):
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
                           painel=Painel(banco, canal, dados, escuta, busca, copias=copias, reiniciar=_parar, chaves=chaves,
-                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, busca=busca, aparelho=lambda: medir(dados),
+                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, busca=busca, aparelho=lambda: medir(dados), tv=Tv(dados / "tv.json", c["servidor"]["porta"]),
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

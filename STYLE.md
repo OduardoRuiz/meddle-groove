@@ -115,6 +115,10 @@ As fontes ficam **no nosso servidor**, não no Google Fonts: a tela precisa abri
 - **Ouvir de novo** [Decidido 27/12/2026]: só a setinha ↻, de 20px, com área de toque de 48px. Em pé, no canto de baixo à direita; deitado, no rodapé,
   logo depois de MIC ACTIVE, com 16px (solto no meio quebrava o desenho).
   Esquece o que está na tela e pergunta na hora (`POST /ouvir`, sem senha). Não apaga nada. Não existe na TV e some em NO SIGNAL.
+- **TV** [Decidido 27/12/2026]: uma telinha, do mesmo tamanho, ao lado do ↻ e antes do ⊘. Fica em todas as fases, menos NO SIGNAL, e não existe na tela da TV. Um toque abre a tela na TV
+  (`POST /tv`, sem senha). A resposta aparece ao lado dele, com o ⊘ escondido: ACCEPT ON YOUR TV (âmbar, até alguém responder), e por 5 segundos ON YOUR TV (turquesa), TV NOT FOUND · IS IT ON?,
+  NOT ALLOWED ON TV ou TV DID NOT OPEN (âmbar).
+- Em pé, o rodapé fica à esquerda, para os três botões caberem [27/12/2026].
 - **Não é essa** [Decidido 26/12/2026, feito 27/12/2026]: o sinal ⊘, do mesmo tamanho, ao lado do ↻, só com música na tela. O primeiro toque pergunta
   NOT THIS SONG? em âmbar por 4 segundos (em pé, no lugar do rodapé); o segundo confirma (`POST /nao_e`, sem senha).
 
@@ -301,7 +305,7 @@ depois de baixar o pedido, a marca não bate e o verso é recusado, em vez de re
 O modelo completo do pedido está na prévia: `previa/painel.html`, função `lote()`. A API do dia a dia deve usar as mesmas regras e os mesmos códigos.
 
 ## 10. Limites técnicos
-- **TV LG de 2020 ou 2021:** pela tabela da LG, webOS 5 (2020) usa Chromium 68 e webOS 6 (2021), Chromium 79. Escrever para o 68.
+- **A TV do dono é webOS 4.10** (ela mesma respondeu, em 27/12/2026), mais velha do que se pensava: pela tabela da LG, Chromium 53. **Escrever para o 53**: sem `async`, grid ou o que está abaixo.
   Fonte: https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine
   Até conferir na TV, evitar ou dar alternativa para `inset`,
   `gap` em flex, `clamp()`, `aspect-ratio`, `?.` e `??`. O HTML de referência usa vários deles.

@@ -12,7 +12,7 @@ TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
 
 
-def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None, painel=None, fila=None, busca=None, aparelho=None, copias=None):
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None, painel=None, fila=None, busca=None, aparelho=None, copias=None, tv=None):
     """aparelho: função que mede o aparelho (servidor/aparelho.py). tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
     pasta_capas = Path(pasta_capas)
     pasta_capas.mkdir(parents=True, exist_ok=True)
@@ -67,6 +67,12 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
             raise web.HTTPBadRequest() from None
         return web.Response(status=204 if escuta and escuta.nao_e(id_) else 409)
 
+    async def na_tv(pedido):
+        """O botão "TV" da tela do celular. Sem senha: só abre, na TV da casa, a tela deste servidor."""
+        if CABECALHO not in pedido.headers:
+            raise web.HTTPForbidden()
+        return web.json_response({"tv": await tv.abrir()}, headers={"Cache-Control": "no-store"})
+
     async def ao_desligar(_):
         canal.fechar()
         if celular:
@@ -87,6 +93,9 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
                     web.static("/capas", pasta_capas), web.static("/tela", TELAS)])
     if celular:
         app.add_routes([web.post("/som", celular.receber)])
+    if tv:
+        app.add_routes([web.post("/tv", na_tv)])
+        ao_fechar = (tv.fechar, *ao_fechar)
     if fila:
         app.add_routes(fila.rotas())
     if painel:

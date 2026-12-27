@@ -110,7 +110,7 @@ class TesteServidor(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Meddle Groove", pagina)
         for endereco in sorted(set(re.findall(r"url\((/[^)]+)\)", pagina))):
             self.assertEqual((await self.site.get(endereco)).status, 200, endereco)
-        for novo_demais in ("?.", "??", "clamp(", "aspect-ratio", "inset:", "https://"):   # a TV é um Chromium 68, e a tela abre sem internet
+        for novo_demais in ("?.", "??", "clamp(", "aspect-ratio", "inset:", "async ", "display: grid", "https://"):   # a TV é um Chromium 53, e a tela abre sem internet
             self.assertNotIn(novo_demais, re.sub(r"<!--.*?-->", "", pagina, flags=re.S))
         s = await (await self.site.get("/saude")).json()
         self.assertEqual((s["musicas"], s["servicos"][0]["estado"]), (1, "nao_instalado"))
