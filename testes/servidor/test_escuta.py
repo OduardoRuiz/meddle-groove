@@ -147,6 +147,47 @@ class TesteEscuta(Base):
         await self.tocar(musica(100))
         self.assertAlmostEqual(self.canal.posicao["posicao"] - (self.canal.posicao["medida_em"] - INICIO), 40, delta=0.01)
 
+    async def test_o_dono_diz_que_comecou(self):
+        """Ninguém conhece a música, e ela tem uma parada de 1,5 s no meio. O aviso chega um pouco antes do som."""
+        class Guarda:
+            trechos = []
+            aprender = trechos.append
+        self.montar(lambda t: None)
+        self.escuta.aprendiz = Guarda
+        id_ = self.banco.achar_ou_criar(Resultado("dono", 0, titulo="Cabeçalho", artista="Banda"))
+        await self.tocar(silencio(5))
+        self.assertTrue(self.escuta.comecou(id_))
+        await self.tocar(silencio(1.5), musica(60), silencio(1.7), musica(60))
+        self.assertEqual((self.telas[-1], self.canal.estado["musica_id"]), ("tocando", str(id_)))
+        self.assertAlmostEqual(self.canal.posicao["medida_em"] - self.canal.posicao["posicao"] - INICIO, 6.5, delta=0.2)
+        await self.tocar(silencio(12))
+        (titulo, tocou), = self.historico()
+        self.assertEqual((self.telas[-1], titulo), ("espera", "Cabeçalho"))
+        self.assertAlmostEqual(tocou, 122, delta=11)
+        t, = Guarda.trechos
+        self.assertTrue(t.refazer)
+        self.assertAlmostEqual(t.posicao, 0, delta=0.2)
+        self.assertAlmostEqual(len(t.amostras) / TAXA, 121.7, delta=0.5)
+
+    async def test_depois_da_musica_do_dono_vem_outra(self):
+        self.montar(lambda t: None)
+        id_ = self.banco.achar_ou_criar(Resultado("dono", 0, titulo="A", artista="Banda"))
+        guardados = []
+        self.escuta.aprendiz = type("G", (), {"aprender": staticmethod(guardados.append)})
+        await self.tocar(musica(30))
+        self.escuta.comecou(id_)                                  # já havia som antes: vale a hora do aviso
+        await self.tocar(musica(60), silencio(3), musica(40))
+        self.assertNotEqual(self.canal.estado["estado"], "tocando")
+        self.assertAlmostEqual(len(guardados[0].amostras) / TAXA, 60, delta=1)
+
+    async def test_aviso_do_dono_vence_se_nada_tocar(self):
+        self.montar(lambda t: None)
+        id_ = self.banco.achar_ou_criar(Resultado("dono", 0, titulo="A", artista="Banda"))
+        await self.tocar(silencio(5))
+        self.escuta.comecou(id_)
+        await self.tocar(silencio(25), musica(20))
+        self.assertNotIn("tocando", self.telas)
+
     async def test_sem_internet_nao_diz_que_e_desconhecida(self):
         self.montar(lambda t: OSError("sem rede"))
         with self.assertLogs("servidor.servicos", "WARNING"):

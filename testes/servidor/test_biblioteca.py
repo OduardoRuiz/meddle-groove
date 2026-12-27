@@ -195,6 +195,24 @@ class TesteMudancas(Base):
         await self.bib.guardar(self.banco.criar_impressao(95, m), inteiros(ruido(A)))
         self.assertEqual((await self.quem_e(A[20 * TAXA:32 * TAXA]))[0], "A")
 
+    async def test_som_bom_entra_no_lugar_do_que_nao_servia(self):
+        """A primeira vez foi tão baixa que só se aprendeu o ventilador. O dono diz qual é, e a música tocada alto fica no lugar."""
+        id_ = self.banco.achar_ou_criar(Resultado("dono", 0.0, titulo="A", artista="Banda"))
+        ruido = np.random.default_rng(3).integers(-300, 300, 40 * TAXA).astype(np.int16)
+        som = inteiros(compor(1, 60))
+        trabalho = asyncio.create_task(self.aprendiz.rodar())
+        self.addCleanup(trabalho.cancel)
+        self.aprendiz.aprender(Trecho(id_, ruido, 0.0, 1.0))
+        await self.aprendiz.fila.join()
+        pedaco = (som[20 * TAXA:32 * TAXA] / 32768).astype(np.float32)
+        self.assertIsNone(await self.quem_e(pedaco))
+        self.aprendiz.aprender(Trecho(id_, som, 0.0, 1.0, refazer=True))
+        await self.aprendiz.fila.join()
+        self.assertEqual(self.aprendido("A"), [(0, 60)])
+        titulo, posicao, _ = await self.quem_e(pedaco)
+        self.assertEqual(titulo, "A")
+        self.assertAlmostEqual(posicao, 20, delta=0.5)
+
 
 class TesteQuedas(Base):
     async def test_consulta_enquanto_aprende_e_morte_no_meio(self):

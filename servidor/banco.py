@@ -313,6 +313,12 @@ class Banco:
         with self.c:
             self.c.execute("DELETE FROM impressao WHERE id = ?", (impressao_id,))
 
+    def trocar_impressoes(self, musica_id, nova, de, ate, folga=5):
+        """Tira as impressões que a nova cobre inteiras. Devolve quantas."""
+        with self.c:
+            return self.c.execute("DELETE FROM impressao WHERE musica_id = ? AND id != ? AND inicio >= ? AND inicio + duracao * velocidade <= ?",
+                                  (musica_id, nova, de - folga, ate + folga)).rowcount
+
     def impressao(self, impressao_id):
         return self._um("SELECT * FROM impressao WHERE id = ? AND pronta = 1", impressao_id)
 

@@ -17,6 +17,7 @@ class Trecho:
     amostras: object       # inteiros de 16 bits
     posicao: float         # ponto da música na primeira amostra
     velocidade: float      # segundos da música por segundo de som
+    refazer: bool = False  # o que já se sabia dela não serviu para reconhecer: este som entra no lugar
 
 
 class Aprendiz:
@@ -43,7 +44,7 @@ class Aprendiz:
         if self.banco.musica(t.musica_id) is None:
             return
         fim = t.posicao + len(t.amostras) / TAXA * t.velocidade
-        for a, b in self.banco.falta_aprender(t.musica_id, t.posicao, fim):
+        for a, b in [(t.posicao, fim)] if t.refazer else self.banco.falta_aprender(t.musica_id, t.posicao, fim):
             if b - a < MINIMO:
                 continue
             a, b = max(t.posicao, a - EMENDA), min(fim, b + EMENDA)
@@ -56,4 +57,6 @@ class Aprendiz:
                 self.banco.descartar_impressao(id_)
                 raise
             self.banco.impressao_pronta(id_)
+            if t.refazer and (n := self.banco.trocar_impressoes(t.musica_id, id_, a, b)):
+                log.info("%d impressões antigas de %s não serviam e saíram", n, self.banco.musica(t.musica_id)["titulo"])
             log.info("aprendi: %s, de %.0f a %.0f s", self.banco.musica(t.musica_id)["titulo"], a, b)

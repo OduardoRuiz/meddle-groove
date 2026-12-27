@@ -240,6 +240,13 @@ class Painel:
         log.info("o dono apagou a música %d: %s, %s", m["id"], m["titulo"], m["artista"])
         return web.json_response({"desfazer": self._pode_desfazer(lambda: self.banco.devolver(foto), lambda: self._sumir("capas", m["capa"]))})
 
+    async def comecou(self, pedido):
+        """O dono apertou o botão junto com o play: o relógio anda mesmo que ninguém reconheça a música."""
+        m = self._musica(pedido)
+        if not self.escuta or not self.escuta.comecou(m["id"]):
+            raise Recusa("Ninguém está ouvindo. Abra o app no celular.", 409)
+        return web.json_response({})
+
     def _sumir(self, pasta, nome):
         if nome:
             (self.dados / pasta / nome).unlink(missing_ok=True)
@@ -411,7 +418,8 @@ class Painel:
         return [web.get(f"{API}/tudo", self.tudo), web.get(API + r"/musica/{id:\d+}", self.musica), web.get(API + r"/trecho/{id:\d+}", self.trecho),
                 web.get(f"{API}/pedido", self.pedido_md), web.post(f"{API}/entrar", self.entrar), web.post(f"{API}/sair", self.sair),
                 web.post(API + r"/desfazer/{n:\d+}", self.desfazer), web.post(API + r"/musica/{id:\d+}/nome", self.corrigir_nome),
-                web.delete(API + r"/musica/{id:\d+}", self.apagar_musica), web.post(API + r"/musica/{id:\d+}/ler", self.ler_letra),
+                web.delete(API + r"/musica/{id:\d+}", self.apagar_musica), web.post(API + r"/musica/{id:\d+}/comecou", self.comecou),
+                web.post(API + r"/musica/{id:\d+}/ler", self.ler_letra),
                 web.post(API + r"/musica/{id:\d+}/letra", self.salvar_letra), web.post(API + r"/musica/{id:\d+}/traducao", self.traduzir_a_mao),
                 web.post(API + r"/sem_nome/{id:\d+}/nome", self.dar_nome), web.delete(API + r"/sem_nome/{id:\d+}", self.apagar_sem_nome),
                 web.post(f"{API}/procurar", self.procurar), web.post(f"{API}/traducoes", self.receber_traducao)]

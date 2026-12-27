@@ -530,7 +530,7 @@ function foraDeOrdem(n) { var a = ed.v[n].inicio, b = n ? ed.v[n - 1].inicio : n
 function ajustar(id) {
   abre(id, 'tempo'); var falta = MUS[id].letra === 'sem_tempo';
   return cabeca(MUS[id], falta ? 'Marcar o tempo' : 'Ajustar tempo', falta ? 'Dê play na música no seu aparelho de som, perto do celular, e aperte o botão (ou a barra de espaço) no começo de cada verso. Pode marcar desde o primeiro segundo; só não pause a música.' : 'Se a letra aparece cedo ou tarde demais, mova tudo de uma vez. Se for um verso só, escolha e marque de novo.') +
-    '<div class="tocador"><div><div class="estado"></div><div class="relogio num"></div></div></div>' +
+    '<div class="tocador"><div><div class="estado"></div><div class="relogio num"></div><div class="naoSei"><button class="botao" data-ac="comecou">Começou agora</button><p class="fraco">Não reconheceu? Volte a música ao começo e aperte junto com o play. O relógio anda na hora, e eu aprendo este som.</p></div></div></div>' +
     (falta ? '' : '<div class="desloca"><h2>A letra toda</h2><div class="passos"><button class="botao" data-ac="move" data-n="-5" aria-label="Meio segundo mais cedo">−0,5 s</button><button class="botao" data-ac="move" data-n="-1" aria-label="Um décimo mais cedo">−0,1 s</button><output></output><button class="botao" data-ac="move" data-n="1" aria-label="Um décimo mais tarde">+0,1 s</button><button class="botao" data-ac="move" data-n="5" aria-label="Meio segundo mais tarde">+0,5 s</button></div></div>') +
     '<h2>Verso por verso</h2><div class="linhas marca">' + ed.v.map(function (x, n) { return '<button class="mv" data-ac="sel" data-n="' + n + '"><span class="num"></span><span class="tx">' + h(x.original) + '</span><span class="fora aviso"></span></button>'; }).join('') + '</div>' +
     '<div class="barra"><button class="botao forte grande" data-ac="marca"></button><button class="botao" data-ac="salvaTempo">Salvar</button><button class="botao" data-ac="cancela">Cancelar</button><span class="fraco dica"></span></div>';
@@ -543,6 +543,7 @@ function pintaTempo() {
   soltos = ed.v.filter(function (x) { return x.hora; }).length;
   ed.v.forEach(function (x, n) { if (x.inicio === null) faltam++; else if (toca && x.inicio <= pos) ag = n; if (foraDeOrdem(n)) ruim++; });
   $('.tocador .estado').textContent = ouvindoOque(toca);
+  $('.naoSei').hidden = toca;
   $('.tocador').classList.toggle('on', toca); $('.relogio').textContent = toca ? decimo(Math.max(0, pos)) : '–:––';
   document.querySelectorAll('.mv').forEach(function (b, n) {
     var x = ed.v[n]; b.classList.toggle('sel', n === ed.sel); b.classList.toggle('agora', n === ag); b.setAttribute('aria-pressed', n === ed.sel);
@@ -696,6 +697,10 @@ var ACOES = {
   move: function (b) { var n = +b.dataset.n; if (ed.v[0].inicio * 10 + n < 0) return; ed.desl += n; ed.mudou = true; ed.v.forEach(function (x) { x.inicio = Math.round(x.inicio * 100 + n * 10) / 100; if (x.fim !== null) x.fim = Math.round(x.fim * 100 + n * 10) / 100; }); pintaTempo(); },
   sel: function (b) { ed.sel = +b.dataset.n; pintaTempo(); },
   marca: marcaVerso,
+  comecou: function () {
+    ed.v.forEach(function (x) { x.hora = 0; }); ed.sel = Math.max(0, ed.v.findIndex(function (x) { return x.inicio === null; }));
+    api('POST', '/musica/' + ed.id + '/comecou', {}).then(function () { avisa('Certo. O relógio aparece assim que eu ouvir o som.'); }, function (e) { avisa(e.message); });
+  },
   salvaTempo: function () { salvaLetra(ed.v, MUS[ed.id].letra === 'rascunho' ? 'rascunho' : 'ok', 'Tempo salvo.'); },
   salvaTr: function () { var t = {}; ed.v.forEach(function (x, n) { var era = MUS[ed.id].versos[n].traducao || ''; if ((x.traducao || '') !== era) t[x.numero] = x.traducao || ''; }); altera('POST', '/musica/' + ed.id + '/traducao', { versao: ed.versao, traducoes: t }, 'Tradução salva.', '#/musica/' + ed.id); },
   ouve: function (b) { if (som) paraSom(); else tocaSom(b.dataset.n); pintaSom(); },
