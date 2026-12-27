@@ -13,6 +13,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .lingua import e_portugues
 from .versos import codigo, marca
 
 MIGRACOES = ["""
@@ -61,6 +62,8 @@ ALTER TABLE sem_nome ADD COLUMN palpite TEXT;                              -- em
 ALTER TABLE sem_nome ADD COLUMN falhas INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sem_nome ADD COLUMN proxima REAL NOT NULL DEFAULT 0;           -- hora da próxima tentativa
 CREATE INDEX sem_nome_impressao ON sem_nome (impressao_id);
+""", """
+ALTER TABLE musica ADD COLUMN portugues INTEGER;  -- 1: a letra não precisa de tradução
 """]
 SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
 CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)
@@ -84,6 +87,9 @@ class Banco:
             raise RuntimeError(f"{self.arquivo.name} foi feito por uma versão mais nova do servidor")
         for n in range(versao, len(MIGRACOES)):
             self.c.executescript(f"BEGIN; {MIGRACOES[n]} PRAGMA user_version = {n + 1}; COMMIT;")
+        with self.c:
+            for m in self.c.execute("SELECT id FROM musica WHERE portugues IS NULL AND letra IN ('ok', 'rascunho', 'sem_tempo')").fetchall():
+                self.c.execute("UPDATE musica SET portugues = ? WHERE id = ?", (int(e_portugues([v["original"] for v in self.versos(m["id"])])), m["id"]))
 
     def fechar(self):
         self.c.close()
@@ -135,6 +141,75 @@ class Banco:
                 "UPDATE musica SET titulo = ?, artista = ?, nome_origem = ? WHERE id = ? AND (nome_origem = 'auto' OR ? = 'dono')",
                 (titulo, artista, origem, musica_id, origem)).rowcount == 1
 
+    def corrigir_nome(self, musica_id, titulo, artista, disco, ano):
+        """O dono corrige tudo de uma vez. A letra e a capa que faltavam voltam a ser procuradas, agora pelo nome certo."""
+        if not titulo.strip() or not artista.strip():
+            raise ValueError("música precisa de título e artista")
+        with self.c:
+            self.c.execute("UPDATE musica SET titulo = ?, artista = ?, disco = ?, ano = ?, nome_origem = 'dono', letra_buscada_em = NULL WHERE id = ?",
+                           (titulo.strip(), artista.strip(), disco, ano, musica_id))
+
+    # --- apagar e desfazer ---
+    # Uma foto são as linhas como estavam: [(tabela, linhas)], na ordem em que podem voltar. Os ids voltam os mesmos.
+    def _fotografar(self, tabela, onde, valor):
+        return tabela, [dict(r) for r in self.c.execute(f"SELECT * FROM {tabela} WHERE {onde}", (valor,))]
+
+    def apagar_musica(self, musica_id):
+        """Tira a música, a letra, o histórico e as impressões. Devolve a foto, para devolver() desfazer.
+        O Olaf continua com o som, mas sem a linha daqui ele não vale nada: a música volta a ser desconhecida."""
+        foto = [self._fotografar("musica", "id = ?", musica_id)] + [
+            self._fotografar(t, "musica_id = ?", musica_id) for t in ("faixa", "verso", "impressao", "historico")]
+        anterior_de = [r["id"] for r in self.c.execute("SELECT id FROM sem_nome WHERE anterior_id = ?", (musica_id,))]
+        with self.c:
+            self.c.execute("DELETE FROM impressao WHERE musica_id = ?", (musica_id,))     # antes: solta, ela viraria um som sem nome
+            self.c.execute("DELETE FROM musica WHERE id = ?", (musica_id,))
+        return foto + [("anterior", [dict(id=i, anterior_id=musica_id) for i in anterior_de])]
+
+    def apagar_sem_nome(self, id_):
+        impressao, foto = self.sem_nome(id_)["impressao_id"], self.fotografar_sem_nome(id_)
+        with self.c:
+            self.c.execute("DELETE FROM sem_nome WHERE id = ?", (id_,))
+            self.c.execute("DELETE FROM impressao WHERE id = ?", (impressao,))
+        return foto
+
+    def devolver(self, foto):
+        with self.c:
+            for tabela, linhas in foto:
+                for r in linhas:
+                    if tabela == "anterior":
+                        self.c.execute("UPDATE sem_nome SET anterior_id = ? WHERE id = ?", (r["anterior_id"], r["id"]))
+                    else:
+                        self.c.execute(f"INSERT INTO {tabela} ({', '.join(r)}) VALUES ({', '.join('?' * len(r))})", tuple(r.values()))
+
+    def tirar_nome(self, foto, musica_id):
+        """Desfaz dar_nome(): a foto é de fotografar_sem_nome(). A música criada só para isso some, se ninguém mais a usa."""
+        impressoes, (_, [s]), (_, vezes) = foto
+        with self.c:
+            self.c.execute(f"INSERT INTO sem_nome ({', '.join(s)}) VALUES ({', '.join('?' * len(s))})", tuple(s.values()))
+            for r in impressoes[1]:
+                self.c.execute("UPDATE impressao SET musica_id = ?, inicio = ? WHERE id = ?", (r["musica_id"], r["inicio"], r["id"]))
+            for r in vezes:
+                self.c.execute("UPDATE historico SET musica_id = NULL, sem_nome_id = ?, quem = ? WHERE id = ?", (s["id"], r["quem"], r["id"]))
+            if musica_id is not None:
+                self.c.execute("DELETE FROM musica WHERE id = ? AND NOT EXISTS (SELECT 1 FROM historico WHERE musica_id = musica.id) "
+                               "AND NOT EXISTS (SELECT 1 FROM impressao WHERE musica_id = musica.id)", (musica_id,))
+
+    def fotografar_sem_nome(self, id_):
+        return [self._fotografar("impressao", "id = ?", self.sem_nome(id_)["impressao_id"]), self._fotografar("sem_nome", "id = ?", id_),
+                self._fotografar("historico", "sem_nome_id = ?", id_)]
+
+    def fotografar_letra(self, musica_id):
+        m = self.musica(musica_id)
+        return {k: m[k] for k in ("letra", "letra_origem", "portugues")}, self._fotografar("verso", "musica_id = ?", musica_id)[1]
+
+    def devolver_letra(self, musica_id, foto):
+        campos, versos = foto
+        with self.c:
+            self.c.execute("DELETE FROM verso WHERE musica_id = ?", (musica_id,))
+            for v in versos:
+                self.c.execute(f"INSERT INTO verso ({', '.join(v)}) VALUES ({', '.join('?' * len(v))})", tuple(v.values()))
+            self.c.execute("UPDATE musica SET letra = ?, letra_origem = ?, portugues = ? WHERE id = ?", (*campos.values(), musica_id))
+
     # --- letra e tradução ---
     def salvar_letra(self, musica_id, situacao, versos, origem):
         """versos: lista de dicionários com original e, se houver, inicio, fim e duvida. Troca a letra inteira.
@@ -158,7 +233,8 @@ class Banco:
                 traducao, de_quem = antes.get(v["original"], (None, None))
                 self.c.execute("INSERT INTO verso VALUES (?,?,?,?,?,?,?,?)", (
                     musica_id, n, v.get("inicio"), v.get("fim"), v["original"], int(bool(v.get("duvida"))), traducao, de_quem))
-            self.c.execute("UPDATE musica SET letra = ?, letra_origem = ? WHERE id = ?", (situacao, origem, musica_id))
+            portugues = int(e_portugues([v["original"] for v in versos])) if versos else None
+            self.c.execute("UPDATE musica SET letra = ?, letra_origem = ?, portugues = ? WHERE id = ?", (situacao, origem, portugues, musica_id))
         return True
 
     def versos(self, musica_id):
@@ -186,6 +262,14 @@ class Banco:
 
     def codigos(self, musica_id):
         return {codigo(musica_id, v["numero"], v["original"]): v["original"] for v in self.versos(musica_id)}
+
+    def traduzir_a_mao(self, musica_id, textos):
+        """textos: {número do verso: tradução}. Vazio tira a tradução. Só o que mudou passa a ser do dono."""
+        with self.c:
+            for numero, texto in textos.items():
+                novo = texto.strip() or None
+                self.c.execute("UPDATE verso SET traducao = ?, traducao_origem = ? WHERE musica_id = ? AND numero = ? AND traducao IS NOT ?",
+                               (novo, novo and "dono", musica_id, numero, novo))
 
     # --- impressões do som ---
     def criar_impressao(self, duracao, musica_id=None, inicio=0.0, velocidade=1.0, pronta=True):
@@ -257,12 +341,12 @@ class Banco:
             self.c.execute("UPDATE historico SET sem_nome_id = ? WHERE sem_nome_id = ?", (outra, repetida))
             self.c.execute("DELETE FROM sem_nome WHERE id = ?", (repetida,))
 
-    def dar_nome(self, sem_nome_id, musica_id, inicio=0.0):
+    def dar_nome(self, sem_nome_id, musica_id, inicio=0.0, quem=None):
         """inicio: ponto da música em que o som guardado começa. O histórico passa para a música antes de a linha sair daqui."""
         with self.c:
             self.c.execute("UPDATE impressao SET musica_id = ?, inicio = ? WHERE id = (SELECT impressao_id FROM sem_nome WHERE id = ?)",
                            (musica_id, inicio, sem_nome_id))
-            self.c.execute("UPDATE historico SET musica_id = ?, sem_nome_id = NULL WHERE sem_nome_id = ?", (musica_id, sem_nome_id))
+            self.c.execute("UPDATE historico SET musica_id = ?, sem_nome_id = NULL, quem = ? WHERE sem_nome_id = ?", (musica_id, quem, sem_nome_id))
             self.c.execute("DELETE FROM sem_nome WHERE id = ?", (sem_nome_id,))
 
     def letras(self):

@@ -13,6 +13,7 @@ from .celular import Celular
 from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
 from .ouvido import Microfone, Ouvido
+from .painel import Painel
 from .servicos import Servicos
 from .servicos.biblioteca import Biblioteca, achar_programa
 from .servicos.shazam import Shazam
@@ -41,6 +42,7 @@ def main():
     tarefas = [escuta.rodar, *([microfone.rodar] if c["microfone"]["ligado"] else []), *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])]
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
+                          painel=Painel(banco, canal, dados, escuta, busca),
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

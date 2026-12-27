@@ -9,14 +9,8 @@ OUTRA_VERSAO = re.compile(r"\b(live|ao vivo|en vivo|remix|acoustic|acustico|demo
 SOBRA = re.compile(r"\s*[(\[].*?[)\]]|\s+-\s+.*(remaster|version|edit|mono|stereo).*$", re.I)
 
 
-def ler_lrc(texto, duracao=None):
-    """Versos com original, inicio e fim. A linha vazia não vira verso: ela diz onde o anterior termina."""
-    marcas = []
-    for linha in texto.splitlines():
-        tempos = TEMPO.findall(linha)
-        dito = " ".join(PALAVRA.sub("", TEMPO.sub("", linha)).split())
-        marcas += [(int(m) * 60 + float(s.replace(":", ".")), dito) for m, s in tempos]
-    marcas.sort(key=lambda m: m[0])
+def calcular_fins(marcas, duracao=None):
+    """marcas: [(início, texto)] em ordem. Texto vazio diz onde o verso anterior termina. Devolve os versos com original, inicio e fim."""
     # ritmo desta música: segundos por letra nos versos em que o seguinte vem logo
     ritmos = [(b[0] - a[0]) / len(a[1]) for a, b in zip(marcas, marcas[1:]) if a[1] and b[1] and 0 < b[0] - a[0] <= 8]
     ritmo = statistics.median(ritmos) if ritmos else 0.12
@@ -34,6 +28,34 @@ def ler_lrc(texto, duracao=None):
             fim = seguinte[0]
         versos.append({"original": dito, "inicio": round(inicio, 2), "fim": round(fim, 2)})
     return versos
+
+
+def ler_colado(texto, velhos=(), duracao=None):
+    """Letra colada pelo dono, com ou sem tempo: (versos, como). como: vazio, veio (com tempo), mantido (o tempo antigo) ou falta."""
+    linhas = [l.strip() for l in texto.splitlines()]
+    ditas = [(bool(TEMPO.search(l)), " ".join(PALAVRA.sub("", TEMPO.sub("", l)).split())) for l in linhas]
+    ditas = [(tem, d) for tem, d in ditas if d and not re.fullmatch(r"\[.*\]", d)]      # [Refrão] e [ar:...] não são versos
+    if not ditas:
+        return [], "vazio"
+    if all(tem for tem, _ in ditas):
+        return ler_lrc("\n".join(l for l in linhas if TEMPO.search(l)), duracao), "veio"
+    versos = [{"original": d, "inicio": None, "fim": None} for _, d in ditas]
+    if len(velhos) == len(versos) and all(v["inicio"] is not None for v in velhos):
+        for v, velho in zip(versos, velhos):
+            v.update(inicio=velho["inicio"], fim=velho["fim"])
+        return versos, "mantido"
+    return versos, "falta"
+
+
+def ler_lrc(texto, duracao=None):
+    """Versos com original, inicio e fim. A linha vazia não vira verso: ela diz onde o anterior termina."""
+    marcas = []
+    for linha in texto.splitlines():
+        tempos = TEMPO.findall(linha)
+        dito = " ".join(PALAVRA.sub("", TEMPO.sub("", linha)).split())
+        marcas += [(int(m) * 60 + float(s.replace(":", ".")), dito) for m, s in tempos]
+    marcas.sort(key=lambda m: m[0])
+    return calcular_fins(marcas, duracao)
 
 
 def simples(texto):

@@ -333,7 +333,7 @@ class Descobridor:
         s = self.banco.sem_nome(id_)
         if s is None:
             return
-        self.banco.dar_nome(id_, musica_id, inicio)
+        self.banco.dar_nome(id_, musica_id, inicio, quem)
         self._apagar(s["som"], s["trecho"])
         m = self.banco.musica(musica_id)
         log.info("descobri pela %s: a música sem nome %d é %s, %s, a partir de %.1f s", quem, id_, m["titulo"], m["artista"], inicio)

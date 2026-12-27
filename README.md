@@ -37,6 +37,10 @@ python -m venv .venv
 .venv/Scripts/python -m unittest discover -s testes/servidor -t .
 ```
 
+**Painel**, em `http://127.0.0.1:8770/painel`: mostra o que tocou e deixa corrigir nomes, letras e o tempo dos versos, dar nome ao que ninguém reconheceu,
+traduzir e apagar. Ver é livre; para alterar, ele pede uma senha, criada na primeira vez. Toda alteração pode ser desfeita na hora.
+`python -m servidor.tradutor` traduz de uma vez as letras em outra língua, com o Gemini (pelo `agy`).
+
 A biblioteca que aprende precisa do programa `meddle_olaf`, compilado por `servidor/olaf/compilar.sh`. Sem ele, o reconhecimento pelo Shazam continua, mas nada é aprendido
 nem guardado.
 

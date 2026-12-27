@@ -237,11 +237,13 @@ backup; desfazer a última alteração. Se dois aparelhos alterarem a mesma letr
 Antes de restaurar, o servidor guarda um backup do momento. A chave da API não entra no backup.
 **Alerta de temperatura e memória:** limites a definir no teste de carga (passo 6). Os 86 °C da prévia são só exemplo.
 
-### O que falta no painel para ligar (passo 8)
-- [ ] Trocar os dados inventados pelos do servidor e pedir a senha de verdade.
-- [ ] Botões que na prévia ainda não fazem nada: corrigir nome e ano do disco, trocar capa, corrigir e apagar curiosidade.
-- [ ] Avisar antes de sair com alteração não salva.
-- [ ] Trocar o botão "Simular" do ajuste de tempo pela posição real da música.
+### O painel ligado (passo 8, 27/12/2026)
+O de verdade é `servidor/telas/painel.html`; o que o servidor entrega está em `servidor/painel.py`. A prévia continua como modelo do que falta.
+- [x] Dados do servidor e senha de verdade. A senha é criada na primeira vez que alguém entra, no aparelho do servidor.
+- [x] Avisar antes de sair com alteração não salva.
+- [x] Marcar o tempo com a posição real da música, pelas mensagens da seção 12.
+- [x] A mais que na prévia: corrigir nome, banda, disco e ano de uma música, e apagar música, com confirmação e Desfazer.
+- [ ] Ainda não aparecem: Saúde e backup, gasto da API, disco para confirmar, foto, trocar capa e curiosidades.
 
 ### Tradução por arquivo: o pedido pronto [Decidido 26/12/2026]
 O botão de baixar (ou copiar) não entrega só as letras. Entrega um **pedido completo para a IA**, em Markdown: como traduzir, como devolver e os versos.

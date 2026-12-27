@@ -114,11 +114,29 @@ class Busca:
                 raise OSError(f"LRCLIB respondeu {codigo}")
             return json.loads(dados)
 
+    def desistir(self, musica_id):
+        """A música foi apagada: o que estava a caminho não deve gravar mais nada."""
+        if t := self._em_curso.get(musica_id):
+            t.cancel()
+
     async def letra_de(self, titulo, artista):
         """A letra que a LRCLIB tem com esse nome: (situação, versos, duração), ou None."""
         achada = escolher(await self._procurar(titulo_base(titulo), artista), titulo, artista)
         situacao, versos = _ler(achada) if achada else ("sem_letra", [])
         return (situacao, versos, achada["duration"]) if versos else None
+
+    async def sugestoes(self, termo):
+        """Até 6 músicas do iTunes com esse nome, para o dono escolher."""
+        codigo, dados = await self.pegar(ITUNES, {"term": termo, "entity": "song", "limit": "6", "country": "BR"})
+        if codigo != 200:
+            raise OSError(f"iTunes respondeu {codigo}")
+        achadas = []
+        for c in json.loads(dados).get("results", []):
+            url, ano = c.get("artworkUrl100"), (c.get("releaseDate") or "")[:4]
+            if c.get("trackName") and c.get("artistName"):
+                achadas.append({"titulo": c["trackName"], "artista": c["artistName"], "disco": c.get("collectionName"),
+                                "ano": int(ano) if ano.isdigit() else None, "capa_url": url and url.replace("100x100", "400x400")})
+        return achadas
 
     async def capa_de(self, titulo, artista):
         """(endereço da capa, disco, ano) no iTunes. Tudo None se ele não tiver exatamente esta música."""

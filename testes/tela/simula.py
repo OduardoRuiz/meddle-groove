@@ -3,6 +3,7 @@ O caminho é o de verdade (Canal e página). O banco é uma cópia na memória. 
   /cena?musica=12&em=30      música do banco, no segundo 30        &trad=1 ou metade   inventa tradução   &curios=3   &capa=0
   /cena?musica=12&letra=rascunho|sem_tempo|nenhuma                  /cena?estado=espera|ouvindo|procurando|desconhecida   &mic=0
   /cena?mover=1&em=80        só muda o ponto da música"""
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -14,7 +15,9 @@ from aiohttp import web
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ))
 from servidor.banco import Banco  # noqa: E402
+from servidor.busca import Busca  # noqa: E402
 from servidor.canal import Canal  # noqa: E402
+from servidor.painel import Painel  # noqa: E402
 from servidor.web import criar  # noqa: E402
 
 
@@ -34,6 +37,9 @@ def main():
     de.backup(para)
     de.close()
     para.close()
+    for sub in ("capas", "sem_nome"):        # cópia: no painel dá para apagar de verdade
+        if (origem.parent / sub).is_dir():
+            shutil.copytree(origem.parent / sub, Path(pasta.name) / sub)
     banco, canal = Banco(copia), Canal()
     canal.mudar_estado("ouvindo", True)
 
@@ -67,7 +73,8 @@ def main():
                 canal.tocar(m, em, time.time())
         return web.Response(text="ok")
 
-    app = criar(banco, canal, SemServicos(), origem.parent / "capas")
+    app = criar(banco, canal, SemServicos(), Path(pasta.name) / "capas",
+                painel=Painel(banco, canal, pasta.name, busca=Busca(banco, canal, Path(pasta.name) / "capas")))
     app.router.add_get("/cena", cena)
     web.run_app(app, host="127.0.0.1", port=8771, print=None)
 

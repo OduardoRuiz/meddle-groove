@@ -205,6 +205,11 @@ class Escuta:
         log.info("%s: %s, %s, em %.1f s", r.quem, mensagem["titulo"], mensagem["artista"], r.posicao)
         self._completar(id_, r)
 
+    def esquecer_musica(self, id_):
+        """O dono apagou: ela não pode mais ser citada como a que tocou antes."""
+        if self._anterior[0] == id_:
+            self._anterior = (None, 0.0)
+
     def _completar(self, id_, r):
         if self.busca:
             self.busca.pedir(id_, r)

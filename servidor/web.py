@@ -11,7 +11,7 @@ TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
 
 
-def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None):
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None, painel=None):
     """tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
     pasta_capas = Path(pasta_capas)
     pasta_capas.mkdir(parents=True, exist_ok=True)
@@ -19,6 +19,9 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
 
     async def inicio(_):
         return web.FileResponse(TELAS / "index.html", headers={"Cache-Control": "no-cache"})
+
+    async def pagina_do_painel(_):
+        return web.FileResponse(TELAS / "painel.html", headers={"Cache-Control": "no-cache"})
 
     async def eventos(pedido):
         resposta = web.StreamResponse(headers={"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store"})
@@ -59,11 +62,14 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         for fechar in (*ao_fechar, servicos.fechar):
             await fechar()
 
-    app = web.Application()
+    app = web.Application(middlewares=[painel.porteiro] if painel else [])
     app[SINAL] = sinal
     app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.static("/capas", pasta_capas), web.static("/tela", TELAS)])
     if celular:
         app.add_routes([web.post("/som", celular.receber)])
+    if painel:
+        app.add_routes([web.get("/painel", pagina_do_painel), *painel.rotas()])
+        ao_fechar = (painel.fechar, *ao_fechar)
     app.on_shutdown.append(ao_desligar)
     app.cleanup_ctx.append(trabalhar)
     return app

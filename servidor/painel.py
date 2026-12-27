@@ -1,0 +1,403 @@
+"""O que o painel lê e pede. Ler é livre na rede de casa; todo o resto passa por porteiro(), que exige a senha.
+
+Cada alteração devolve um número em "desfazer", que vale por um minuto. O arquivo do que foi apagado (capa, trecho) só some depois disso."""
+import asyncio
+import hashlib
+import itertools
+import json
+import logging
+import math
+import re
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+from . import tradutor
+from .conferir import posicao_inicial
+from .letras import calcular_fins, ler_colado
+from .senha import MINIMO, Senha
+
+log = logging.getLogger(__name__)
+API = "/painel/api"
+SEM_SENHA = {f"{API}/entrar", f"{API}/sair"}
+DESFAZER = 60
+VERSOS_MAXIMO, TEXTO_MAXIMO = 1000, 500
+
+
+class Recusa(Exception):
+    """O pedido não pode ser feito. A mensagem aparece para o dono."""
+
+    def __init__(self, texto, codigo=400):
+        super().__init__(texto)
+        self.codigo = codigo
+
+
+def versao(banco, musica_id):
+    """Muda se a letra ou o tempo mudar. A tradução fica de fora: ela pode chegar enquanto o dono corrige a letra."""
+    conteudo = [banco.musica(musica_id)["letra"]] + [(v["original"], v["inicio"], v["fim"]) for v in banco.versos(musica_id)]
+    return hashlib.sha1(json.dumps(conteudo).encode()).hexdigest()[:12]
+
+
+def _texto(d, campo, obrigatorio=False, maximo=200):
+    t = d.get(campo)
+    t = " ".join(t.split()) if isinstance(t, str) else ""
+    if obrigatorio and not t:
+        raise Recusa("Escreva a música e a banda.")
+    if len(t) > maximo:
+        raise Recusa("Texto comprido demais.")
+    return t or None
+
+
+def _ano(d):
+    a = str(d.get("ano") or "").strip()
+    if a and not re.fullmatch(r"(1[89]|20)\d\d", a):
+        raise Recusa("Escreva o ano com quatro números, como 1974.")
+    return int(a) if a else None
+
+
+def _tempo(v):
+    if v is not None and not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 <= v < 36000):
+        raise Recusa("O tempo de um verso não faz sentido.")
+    return v if v is None else round(float(v), 2)
+
+
+class Painel:
+    def __init__(self, banco, canal, pasta_dados, escuta=None, busca=None, desfazer=DESFAZER):
+        self.banco, self.canal, self.escuta, self.busca = banco, canal, escuta, busca
+        self.dados, self.prazo = Path(pasta_dados), desfazer
+        self.senha = Senha(self.dados / "senha-do-painel.json")
+        self._desfazer, self._numero, self._lote, self._tarefas = {}, itertools.count(1), itertools.count(1), set()
+        self._varrer()
+
+    def _varrer(self):
+        """O servidor desligou antes de apagar um arquivo cujo dono já não existe."""
+        for pasta, tabela, forma in (("capas", "musica", r"(\d+)\.(jpg|png)"), ("sem_nome", "sem_nome", r"(\d+)-trecho\.wav")):
+            for a in (self.dados / pasta).glob("*"):
+                if (n := re.fullmatch(forma, a.name)) and not self.banco._um(f"SELECT 1 FROM {tabela} WHERE id = ?", int(n[1])):
+                    a.unlink()
+
+    # --- quem pode ---
+    @web.middleware
+    async def porteiro(self, pedido, handler):
+        if not pedido.path.startswith("/painel"):
+            return await handler(pedido)
+        if pedido.method not in ("GET", "HEAD"):
+            if "X-Meddle-Groove" not in pedido.headers:        # um site aberto no mesmo navegador não consegue mandar este cabeçalho
+                return web.json_response({"erro": "Pedido de fora do painel."}, status=403)
+            if pedido.path not in SEM_SENHA and not self.senha.vale(pedido.cookies.get("painel")):
+                return web.json_response({"erro": "Entre com a senha para alterar."}, status=401)
+        try:
+            return await handler(pedido)
+        except Recusa as r:
+            return web.json_response({"erro": str(r)}, status=r.codigo)
+        except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, KeyError, TypeError, ValueError) as erro:
+            log.warning("pedido estranho em %s: %r", pedido.path, erro)
+            return web.json_response({"erro": "Não entendi o pedido."}, status=400)
+
+    async def entrar(self, pedido):
+        d = await pedido.json()
+        senha = d["senha"]
+        if falta := self.senha.falta_esperar():
+            raise Recusa(f"Muitas tentativas. Espere {falta} segundos.", 429)
+        if not self.senha.existe:
+            if pedido.remote not in ("127.0.0.1", "::1"):      # senão, o primeiro da rede a chegar escolheria a senha
+                raise Recusa("Crie a senha no aparelho em que o servidor está ligado.", 403)
+            if len(senha) < MINIMO:
+                raise Recusa(f"Use pelo menos {MINIMO} letras ou números.")
+            await asyncio.to_thread(self.senha.criar, senha)
+        elif not await asyncio.to_thread(self.senha.confere, senha):
+            raise Recusa("Senha errada.", 403)
+        r = web.json_response({"ok": True})
+        r.set_cookie("painel", self.senha.abrir(), max_age=7 * 24 * 3600, httponly=True, samesite="Strict", path="/painel")
+        return r
+
+    async def sair(self, pedido):
+        self.senha.sair(pedido.cookies.get("painel"))
+        r = web.json_response({"ok": True})
+        r.del_cookie("painel", path="/painel")
+        return r
+
+    # --- desfazer ---
+    def _pode_desfazer(self, volta, depois=None):
+        """volta: função que desfaz. depois: o que só acontece quando não dá mais para desfazer."""
+        n = str(next(self._numero))
+        self._desfazer[n] = volta, depois, asyncio.get_running_loop().call_later(self.prazo, self._vencer, n)
+        return n
+
+    def _vencer(self, n):
+        _, depois, relogio = self._desfazer.pop(n)
+        relogio.cancel()
+        if depois:
+            depois()
+
+    async def desfazer(self, pedido):
+        guardado = self._desfazer.pop(pedido.match_info["n"], None)
+        if not guardado:
+            raise Recusa("Não dá mais para desfazer.", 410)
+        volta, _, relogio = guardado
+        relogio.cancel()
+        volta()
+        return web.json_response({"ok": True})
+
+    async def fechar(self):
+        for n in list(self._desfazer):
+            self._vencer(n)
+        for t in self._tarefas:
+            t.cancel()
+        await asyncio.gather(*self._tarefas, return_exceptions=True)
+
+    # --- ler ---
+    def _musica(self, pedido):
+        m = self.banco.musica(int(pedido.match_info["id"]))
+        if m is None:
+            raise Recusa("Esta música não existe mais.", 404)
+        return m
+
+    def _sem_nome(self, pedido):
+        s = self.banco.sem_nome(int(pedido.match_info["id"]))
+        if s is None:
+            raise Recusa("Esta música já ganhou nome ou foi apagada.", 404)
+        return s
+
+    def _traducao(self, m, faltam):
+        if m["letra"] in ("sem_letra", "instrumental") or m["portugues"]:
+            return "nao_precisa"
+        return "espera_letra" if m["letra"] == "rascunho" else "fila" if faltam else "ok"
+
+    def _resumo(self, m, faltam):
+        ouvido = None
+        if m["duracao"]:
+            ouvido = round(100 - 100 * sum(b - a for a, b in self.banco.falta_aprender(m["id"], 0, m["duracao"])) / m["duracao"])
+        return {k: m[k] for k in ("id", "titulo", "artista", "disco", "ano", "duracao", "letra")} | {
+            "capa": m["capa"] and f"/capas/{m['capa']}", "traducao": self._traducao(m, faltam), "faltam": faltam, "ouvido": ouvido}
+
+    async def tudo(self, pedido):
+        faltam = dict(self.banco.c.execute("SELECT musica_id, count(*) FROM verso WHERE traducao IS NULL GROUP BY musica_id").fetchall())
+        musicas = self.banco.c.execute("SELECT * FROM musica ORDER BY artista COLLATE NOCASE, disco COLLATE NOCASE, id").fetchall()
+        sem_nome = self.banco.c.execute("SELECT s.*, m.titulo AS antes, m.artista AS antes_de FROM sem_nome s LEFT JOIN musica m ON m.id = s.anterior_id "
+                                        "ORDER BY s.ouvida_em DESC").fetchall()
+        historico = self.banco.c.execute("SELECT * FROM historico ORDER BY inicio DESC LIMIT 300").fetchall()
+        return web.json_response({
+            "liberado": self.senha.vale(pedido.cookies.get("painel")), "tem_senha": self.senha.existe,
+            "musicas": [self._resumo(m, faltam.get(m["id"], 0)) for m in musicas],
+            "sem_nome": [self._pistas(s) for s in sem_nome if s["situacao"] == "do_dono"],
+            "procurando": sum(s["situacao"] == "procurando" for s in sem_nome),
+            "historico": [{k: h[k] for k in ("musica_id", "sem_nome_id", "inicio", "tocou", "quem")} for h in historico]}, headers={"Cache-Control": "no-store"})
+
+    def _pistas(self, s):
+        partes = json.loads(s["transcricao"] or "[]")
+        return {"id": s["id"], "ouvida_em": s["ouvida_em"], "tocou": s["tocou"], "trecho": bool(s["trecho"]),
+                "antes": s["antes"] and {"titulo": s["antes"], "artista": s["antes_de"]},
+                "ouvi": " / ".join(filter(None, (" ".join(t for *_, t in p) for p in partes))), "palpite": json.loads(s["palpite"] or "null")}
+
+    async def musica(self, pedido):
+        m = self._musica(pedido)
+        versos = self.banco.versos(m["id"])
+        return web.json_response(self._resumo(m, sum(not v["traducao"] for v in versos)) | {"versao": versao(self.banco, m["id"]), "versos": [
+            {k: v[k] for k in ("numero", "original", "inicio", "fim", "duvida", "traducao")} for v in versos]}, headers={"Cache-Control": "no-store"})
+
+    async def trecho(self, pedido):
+        s = self._sem_nome(pedido)
+        caminho = self.dados / "sem_nome" / (s["trecho"] or "-")
+        if not caminho.is_file():
+            raise Recusa("O trecho não existe mais.", 404)
+        return web.FileResponse(caminho, headers={"Cache-Control": "no-store"})
+
+    # --- nomes e apagar ---
+    def _avisar(self, musica_id):
+        if self.banco.musica(musica_id):
+            self.canal.atualizar_musica(self.banco.mensagem_musica(musica_id))
+
+    def _procurar_o_que_falta(self, musica_id):
+        from .servicos import Resultado
+        return self.busca.pedir(musica_id, Resultado("dono", 0.0)) if self.busca else None
+
+    async def corrigir_nome(self, pedido):
+        d = await pedido.json()
+        m = self._musica(pedido)
+        novo = _texto(d, "titulo", True), _texto(d, "artista", True), _texto(d, "disco"), _ano(d)
+        self.banco.corrigir_nome(m["id"], *novo)
+        self._avisar(m["id"])
+        self._procurar_o_que_falta(m["id"])
+
+        def volta():
+            with self.banco.c:
+                self.banco.c.execute("UPDATE musica SET titulo = ?, artista = ?, disco = ?, ano = ?, nome_origem = ? WHERE id = ?",
+                                     (m["titulo"], m["artista"], m["disco"], m["ano"], m["nome_origem"], m["id"]))
+            self._avisar(m["id"])
+        return web.json_response({"desfazer": self._pode_desfazer(volta)})
+
+    async def apagar_musica(self, pedido):
+        m = self._musica(pedido)
+        if self.canal.estado["musica_id"] == str(m["id"]):
+            raise Recusa("Ela está tocando agora e voltaria em seguida. Apague depois que a música parar.", 409)
+        foto = self.banco.apagar_musica(m["id"])
+        if self.busca:
+            self.busca.desistir(m["id"])
+        if self.escuta:
+            self.escuta.esquecer_musica(m["id"])
+        log.info("o dono apagou a música %d: %s, %s", m["id"], m["titulo"], m["artista"])
+        return web.json_response({"desfazer": self._pode_desfazer(lambda: self.banco.devolver(foto), lambda: self._sumir("capas", m["capa"]))})
+
+    def _sumir(self, pasta, nome):
+        if nome:
+            (self.dados / pasta / nome).unlink(missing_ok=True)
+
+    def _do_dono(self, pedido):
+        s = self._sem_nome(pedido)
+        if s["situacao"] != "do_dono":
+            raise Recusa("O servidor ainda está procurando o nome desta. Espere ele terminar.", 409)
+        return s
+
+    async def apagar_sem_nome(self, pedido):
+        s = self._do_dono(pedido)
+        foto = self.banco.apagar_sem_nome(s["id"])
+        return web.json_response({"desfazer": self._pode_desfazer(lambda: self.banco.devolver(foto), lambda: self._sumir("sem_nome", s["trecho"]))})
+
+    async def dar_nome(self, pedido):
+        """Uma música da biblioteca (musica_id) ou um nome novo (titulo, artista e, se souber, disco, ano e capa_url)."""
+        d = await pedido.json()
+        s, nova = self._do_dono(pedido), None
+        if d.get("musica_id") is not None:
+            if self.banco.musica(id_ := int(d["musica_id"])) is None:
+                raise Recusa("Esta música não existe mais.", 404)
+        else:
+            titulo, artista, resto = _texto(d, "titulo", True), _texto(d, "artista", True), dict(
+                disco=_texto(d, "disco"), ano=_ano(d), capa_url=_texto(d, "capa_url", maximo=500))
+            ja = self.banco._um("SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE", titulo, artista)
+            id_ = ja["id"] if ja else (nova := self.banco.criar_musica(titulo, artista, "dono", **resto))
+        foto = self.banco.fotografar_sem_nome(s["id"])
+        self.banco.dar_nome(s["id"], id_, 0.0, "dono")
+        t = asyncio.create_task(self._acertar_o_ponto(id_, s, self._procurar_o_que_falta(id_)))
+        self._tarefas.add(t)
+        t.add_done_callback(self._tarefas.discard)
+
+        def volta():
+            t.cancel()
+            if nova and self.busca:
+                self.busca.desistir(nova)
+            self.banco.tirar_nome(foto, nova)
+        return web.json_response({"musica_id": id_, "desfazer": self._pode_desfazer(volta, lambda: self._sumir("sem_nome", s["trecho"]))})
+
+    async def _acertar_o_ponto(self, musica_id, s, buscando):
+        """O som guardado pode ter começado no meio da música. Com a letra dela, o que o Whisper entendeu diz em que ponto."""
+        if buscando:
+            await asyncio.wait([buscando])
+        m = self.banco.musica(musica_id)
+        partes = [x for p in json.loads(s["transcricao"] or "[]") for x in p]
+        if not m or m["letra"] != "ok" or not partes or s["impressao_id"] is None:
+            return
+        inicio = posicao_inicial(partes, [dict(v) for v in self.banco.versos(musica_id)])
+        if inicio is not None:
+            with self.banco.c:
+                self.banco.c.execute("UPDATE impressao SET inicio = ? WHERE id = ? AND musica_id = ?", (inicio, s["impressao_id"], musica_id))
+
+    async def procurar(self, pedido):
+        """Procura na internet (iTunes) pelo que o dono digitou."""
+        termo = _texto(await pedido.json(), "termo", maximo=100)
+        if not termo or not self.busca:
+            return web.json_response({"achadas": []})
+        try:
+            return web.json_response({"achadas": await self.busca.sugestoes(termo)})
+        except Exception as erro:
+            log.warning("procura do dono: %r", erro)
+            raise Recusa("A busca na internet falhou. Tente de novo ou escreva o nome.", 502)
+
+    # --- letra ---
+    def _confere_versao(self, m, d):
+        if d.get("versao") != versao(self.banco, m["id"]):
+            raise Recusa("Esta letra mudou enquanto você editava, talvez em outro aparelho. Copie o que escreveu e abra de novo.", 409)
+
+    async def ler_letra(self, pedido):
+        """Como fica a letra colada, sem salvar."""
+        m, texto = self._musica(pedido), (await pedido.json())["texto"]
+        versos, como = ler_colado(texto, self.banco.versos(m["id"]), m["duracao"])
+        return web.json_response({"versos": versos, "como": como})
+
+    async def salvar_letra(self, pedido):
+        d = await pedido.json()
+        m = self._musica(pedido)
+        self._confere_versao(m, d)
+        situacao, versos = d["situacao"], []
+        for v in d["versos"]:
+            if texto := _texto(v, "original", maximo=TEXTO_MAXIMO):
+                versos.append({"original": texto, "inicio": _tempo(v.get("inicio")), "fim": _tempo(v.get("fim")),
+                               "duvida": situacao == "rascunho" and bool(v.get("duvida"))})
+        if len(versos) > VERSOS_MAXIMO:
+            raise Recusa("Letra comprida demais.")
+        if situacao == "instrumental":
+            versos = []
+        elif not versos:
+            raise Recusa("A letra está vazia.")
+        if situacao in ("ok", "rascunho"):
+            versos = self._com_fim(versos, m["duracao"])
+        foto = self.banco.fotografar_letra(m["id"])
+        self.banco.salvar_letra(m["id"], situacao, versos, "dono")
+        return self._letra_salva(m["id"], foto)
+
+    def _com_fim(self, versos, duracao):
+        inicios = [v["inicio"] for v in versos]
+        if None in inicios:
+            raise Recusa("Falta marcar o tempo de alguns versos.")
+        if any(b < a for a, b in zip(inicios, inicios[1:])):
+            raise Recusa("Há versos fora de ordem.")
+        calculados = calcular_fins([(v["inicio"], v["original"]) for v in versos], duracao)
+        for n, (v, c) in enumerate(zip(versos, calculados)):
+            seguinte = next((i for i in inicios[n + 1:] if i > v["inicio"]), math.inf)
+            v["fim"] = min(v["fim"], seguinte) if v["fim"] is not None and v["fim"] > v["inicio"] else c["fim"]
+        return versos
+
+    def _letra_salva(self, id_, foto):
+        self._avisar(id_)
+        feita = versao(self.banco, id_)
+
+        def volta():
+            if not self.banco.musica(id_) or versao(self.banco, id_) != feita:
+                raise Recusa("A letra mudou de novo depois disso.", 409)
+            self.banco.devolver_letra(id_, foto)
+            self._avisar(id_)
+        return web.json_response({"desfazer": self._pode_desfazer(volta)})
+
+    # --- tradução ---
+    async def traduzir_a_mao(self, pedido):
+        d = await pedido.json()
+        m = self._musica(pedido)
+        self._confere_versao(m, d)
+        foto = self.banco.fotografar_letra(m["id"])
+        self.banco.traduzir_a_mao(m["id"], {int(n): _texto({"t": t}, "t", maximo=TEXTO_MAXIMO) or "" for n, t in d["traducoes"].items()})
+        return self._letra_salva(m["id"], foto)
+
+    async def pedido_md(self, _):
+        lote = f"{time.strftime('%Y-%m-%d')}-{next(self._lote):02d}"
+        return web.Response(text=tradutor.pedido(self.banco, lote), content_type="text/markdown", charset="utf-8",
+                            headers={"Content-Disposition": f'attachment; filename="pedido-{lote}.md"', "Cache-Control": "no-store"})
+
+    async def receber_traducao(self, pedido):
+        """Com "salvar" falso, só conta o que viria."""
+        d = await pedido.json()
+        tem, conta = tradutor.ler_resposta(self.banco, d["texto"])
+        conta |= {"prontos": len(tem), "musicas": len({c.split("V")[0] for c in tem}), "desfazer": None}
+        if tem and d.get("salvar"):
+            ids = {int(c[1:].split("V")[0]) for c in tem}
+            antes = [(v["musica_id"], v["numero"], v["original"], v["traducao"], v["traducao_origem"]) for i in ids for v in self.banco.versos(i)]
+            self.banco.salvar_traducoes(tem, "auto")
+            for i in ids:
+                self._avisar(i)
+
+            def volta():
+                with self.banco.c:
+                    self.banco.c.executemany("UPDATE verso SET traducao = ?4, traducao_origem = ?5 WHERE musica_id = ?1 AND numero = ?2 AND original = ?3", antes)
+                for i in ids:
+                    self._avisar(i)
+            conta["desfazer"] = self._pode_desfazer(volta)
+        return web.json_response(conta)
+
+    def rotas(self):
+        return [web.get(f"{API}/tudo", self.tudo), web.get(API + r"/musica/{id:\d+}", self.musica), web.get(API + r"/trecho/{id:\d+}", self.trecho),
+                web.get(f"{API}/pedido", self.pedido_md), web.post(f"{API}/entrar", self.entrar), web.post(f"{API}/sair", self.sair),
+                web.post(API + r"/desfazer/{n:\d+}", self.desfazer), web.post(API + r"/musica/{id:\d+}/nome", self.corrigir_nome),
+                web.delete(API + r"/musica/{id:\d+}", self.apagar_musica), web.post(API + r"/musica/{id:\d+}/ler", self.ler_letra),
+                web.post(API + r"/musica/{id:\d+}/letra", self.salvar_letra), web.post(API + r"/musica/{id:\d+}/traducao", self.traduzir_a_mao),
+                web.post(API + r"/sem_nome/{id:\d+}/nome", self.dar_nome), web.delete(API + r"/sem_nome/{id:\d+}", self.apagar_sem_nome),
+                web.post(f"{API}/procurar", self.procurar), web.post(f"{API}/traducoes", self.receber_traducao)]
