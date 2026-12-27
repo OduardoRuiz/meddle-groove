@@ -19,6 +19,12 @@ def volume(x):
     return 10 * float(np.log10(np.mean(np.square(x, dtype=np.float64)) + 1e-12)) if len(x) else MUDO
 
 
+def presenca(x, minimo):
+    """Que parte do som, de 0 a 1, está acima do volume mínimo. Música fica perto de 1; porta e teclado, perto de 0."""
+    blocos = x[:len(x) // BLOCO * BLOCO].reshape(-1, BLOCO)
+    return float(np.mean(10 * np.log10(np.mean(np.square(blocos, dtype=np.float64), axis=1) + 1e-12) >= minimo))
+
+
 def variacao(x):
     """Quanto o som muda de um instante para o outro, em dB. Ruído parado fica perto de 1,4; música, de 2,6 para cima."""
     quadros = x[:len(x) // BLOCO * BLOCO].reshape(-1, BLOCO) * np.hanning(BLOCO)

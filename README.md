@@ -25,7 +25,8 @@ São amostras pequenas, e a vitrola de verdade ainda não foi testada. Para cheg
 leitura lenta do cartão: ver `testes/olaf_caixa`.
 
 ## Rodar o que já existe
-Por enquanto o servidor ouve pelo microfone do computador, reconhece pelo Shazam e mostra o nome da música. **Ainda não busca letra nem capa.**
+Por enquanto o servidor ouve pelo microfone do computador, reconhece pelo Shazam, busca a capa e a letra ([LRCLIB](https://lrclib.net)) e
+acende o verso certo numa tela provisória. **Ainda não aprende nem funciona sem internet.**
 Precisa de Python 3.12 ou mais novo. O som fica só na memória: para o Shazam vai uma impressão dele, nunca o áudio.
 
 ```

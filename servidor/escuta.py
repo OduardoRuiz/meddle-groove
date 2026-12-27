@@ -4,13 +4,14 @@ passo() é chamado a cada segundo. As horas vêm do próprio som, não do relóg
 import asyncio
 import logging
 
-from .ouvido import BLOCO, MUDO, TAXA, variacao, volume
+from .ouvido import BLOCO, MUDO, TAXA, presenca, variacao, volume
 
 log = logging.getLogger(__name__)
 JANELA = 12          # segundos de som para reconhecer
 PAUSA = 1.5          # silêncio que separa duas faixas
 SILENCIO = 10        # silêncio que encerra a música
 VARIACAO = 1.8       # abaixo disso é ruído parado, como ventilador
+PRESENCA = 0.6       # parte dos 12 s que precisa ter som, para não perguntar por uma porta batendo
 SALTO = 2.0          # diferença de posição que só vale depois de confirmada
 PERDEU = 3           # escutas seguidas sem resposta para desistir da música que estava na tela
 DESCONHECIDA = 2     # respostas "não sei" de todos os serviços para mostrar UNKNOWN TRACK
@@ -19,9 +20,9 @@ ESPERA_MAXIMA = 300  # som que ninguém conhece: as consultas vão rareando até
 
 
 class Escuta:
-    def __init__(self, ouvido, servicos, banco, canal, volume_minimo=-40.0, microfone=lambda: True):
+    def __init__(self, ouvido, servicos, banco, canal, volume_minimo=-45.0, microfone=lambda: True, busca=None):
         self.ouvido, self.servicos, self.banco, self.canal = ouvido, servicos, banco, canal
-        self.volume_minimo, self.microfone = volume_minimo, microfone
+        self.volume_minimo, self.microfone, self.busca = volume_minimo, microfone, busca
         self._visto = None         # hora até onde o som já foi olhado
         self._som_desde = None     # começo do som atual, depois da última pausa
         self._calado_desde = None
@@ -76,7 +77,7 @@ class Escuta:
         if not self.servicos.pronto():
             return
         som = self.ouvido.ultimos(JANELA)
-        if len(som.amostras) < JANELA * TAXA or variacao(som.amostras) < VARIACAO:
+        if len(som.amostras) < JANELA * TAXA or presenca(som.amostras, self.volume_minimo) < PRESENCA or variacao(som.amostras) < VARIACAO:
             return
         if not self.tocando and self.canal.estado["estado"] == "ouvindo":
             self.canal.mudar_estado("procurando", microfone=True)
@@ -105,6 +106,7 @@ class Escuta:
             self._salto = None
             t.update(posicao=r.posicao, medida_em=som.comeco, velocidade=r.velocidade)
             self.canal.mover(r.posicao, som.comeco, r.velocidade, self.banco.musica(id_)["ajuste"])
+            self._completar(id_, r)
             return
         self._esquecer()
         self.tocando = dict(id=id_, posicao=r.posicao, medida_em=som.comeco, velocidade=r.velocidade,
@@ -112,6 +114,11 @@ class Escuta:
         mensagem = self.banco.mensagem_musica(id_)
         self.canal.tocar(mensagem, r.posicao, som.comeco, r.velocidade, self.banco.musica(id_)["ajuste"])
         log.info("%s: %s, %s, em %.1f s", r.quem, mensagem["titulo"], mensagem["artista"], r.posicao)
+        self._completar(id_, r)
+
+    def _completar(self, id_, r):
+        if self.busca:
+            self.busca.pedir(id_, r)
 
     def _ninguem_sabe(self, quando):
         if self.tocando:

@@ -87,6 +87,11 @@ class TesteEscuta(Base):
         await self.tocar(silencio(60), ventilador(60))
         self.assertEqual(self.servico.horas, [])
 
+    async def test_barulhos_soltos_nao_consultam(self):
+        self.montar(lambda t: ("A", t))
+        await self.tocar(*[p for _ in range(60) for p in (musica(0.3), silencio(0.7))])
+        self.assertEqual(self.servico.horas, [])
+
     async def test_som_misterioso_consulta_cada_vez_menos(self):
         self.montar(lambda t: None)
         await self.tocar(musica(900))

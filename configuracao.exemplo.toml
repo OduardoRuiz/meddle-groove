@@ -8,7 +8,7 @@ dados = "dados"          # pasta do banco e das capas
 [microfone]              # o deste computador
 ligado = true
 nome = ""                # vazio usa o microfone padrão. Ou um pedaço do nome dele
-volume_minimo = -40.0    # em dB. Abaixo disso é silêncio. O volume de agora aparece em /saude
+volume_minimo = -45.0    # em dB. Abaixo disso é silêncio. O volume de agora aparece em /saude
 
 [reconhecimento]
 # Quem é consultado, e em que ordem. Tirar um nome da lista desliga aquele serviço.

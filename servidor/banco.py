@@ -48,6 +48,8 @@ CREATE TABLE historico (
 CREATE INDEX historico_inicio ON historico (inicio);
 """, """
 ALTER TABLE musica ADD COLUMN disco TEXT;  -- nome dito pelo reconhecedor, enquanto o disco não está cadastrado
+""", """
+ALTER TABLE musica ADD COLUMN letra_buscada_em REAL;
 """]
 SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
 CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)
@@ -100,6 +102,16 @@ class Banco:
         m = (r.isrc and self._um("SELECT id FROM musica WHERE isrc = ? ORDER BY id", r.isrc)) or self._um(
             "SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE ORDER BY id", r.titulo.strip(), r.artista.strip())
         return m["id"] if m else self.criar_musica(r.titulo, r.artista, ano=r.ano, isrc=r.isrc, disco=r.disco)
+
+    def completar(self, musica_id, capa=None, duracao=None):
+        """Preenche só o que estiver vazio. Devolve se mudou algo."""
+        with self.c:
+            return sum(self.c.execute(f"UPDATE musica SET {campo} = ? WHERE id = ? AND {campo} IS NULL", (valor, musica_id)).rowcount
+                       for campo, valor in (("capa", capa), ("duracao", duracao)) if valor is not None) > 0
+
+    def letra_buscada(self, musica_id, quando):
+        with self.c:
+            self.c.execute("UPDATE musica SET letra_buscada_em = ? WHERE id = ?", (quando, musica_id))
 
     def renomear(self, musica_id, titulo, artista, origem):
         """Devolve False se o nome é do dono e quem pede é o automático."""

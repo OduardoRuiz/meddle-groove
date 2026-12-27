@@ -1,0 +1,117 @@
+"""Busca capa e letra em segundo plano, uma vez por música. O que já está no banco não é pedido de novo."""
+import asyncio
+import json
+import logging
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import aiohttp
+
+from .letras import escolher, ler_lrc, titulo_base
+
+log = logging.getLogger(__name__)
+LRCLIB = "https://lrclib.net/api/search"
+QUEM = {"User-Agent": "leitor-de-letras/0.1"}
+INTERVALO = 3                     # a LRCLIB bloqueia quem pede rápido demais
+DE_NOVO = 7 * 24 * 3600           # letra que não existia: procurar outra vez depois de uma semana
+CAPAS = (".mzstatic.com", ".shazam.com")
+TAMANHO_MAXIMO = 5_000_000
+
+
+async def pegar(url, parametros=None):
+    """(código, conteúdo). Função à parte para os testes não usarem a internet."""
+    async with aiohttp.ClientSession(headers=QUEM, timeout=aiohttp.ClientTimeout(total=25)) as s:
+        async with s.get(url, params=parametros) as r:
+            dados = bytearray()
+            async for pedaco in r.content.iter_chunked(65536):
+                dados += pedaco
+                if len(dados) > TAMANHO_MAXIMO:
+                    raise ValueError("resposta grande demais")
+            return r.status, bytes(dados)
+
+
+class Busca:
+    def __init__(self, banco, canal, pasta_capas, pegar=pegar, relogio=time.time, intervalo=INTERVALO):
+        self.banco, self.canal, self.pasta = banco, canal, Path(pasta_capas)
+        self.pegar, self.relogio, self.intervalo = pegar, relogio, intervalo
+        self._em_curso, self._vez, self._livre_em = {}, asyncio.Lock(), 0.0
+
+    def pedir(self, musica_id, r):
+        """Chamado a cada reconhecimento. Não faz nada se já está buscando ou se não falta nada."""
+        m = self.banco.musica(musica_id)
+        capa = r.capa_url if not m["capa"] else None
+        letra = m["letra"] == "sem_letra" and m["letra_origem"] == "auto" and self.relogio() - (m["letra_buscada_em"] or 0) > DE_NOVO
+        if musica_id in self._em_curso or not (capa or letra):
+            return None
+        t = asyncio.create_task(self._buscar(musica_id, capa, letra))
+        self._em_curso[musica_id] = t
+        t.add_done_callback(lambda _: self._em_curso.pop(musica_id, None))
+        return t
+
+    async def _buscar(self, musica_id, capa, letra):
+        async def tentar(o_que, tarefa):
+            try:
+                if await tarefa:
+                    self.canal.atualizar_musica(self.banco.mensagem_musica(musica_id))
+            except Exception as erro:
+                log.warning("%s da música %s: %r. Tento de novo na próxima escuta", o_que, musica_id, erro)
+        await asyncio.gather(*([tentar("capa", self._capa(musica_id, capa))] if capa else []),
+                             *([tentar("letra", self._letra(musica_id))] if letra else []))
+
+    async def _capa(self, musica_id, url):
+        partes = urlsplit(url)
+        if partes.scheme != "https" or not (partes.hostname or "").endswith(CAPAS):
+            raise ValueError(f"endereço de capa inesperado: {partes.hostname}")
+        codigo, dados = await self.pegar(url.replace("400x400", "1000x1000"))
+        tipo = "jpg" if dados[:3] == b"\xff\xd8\xff" else "png" if dados[:8] == b"\x89PNG\r\n\x1a\n" else None
+        if codigo != 200 or not tipo:
+            raise ValueError(f"capa não veio (código {codigo}, {len(dados)} bytes)")
+        nome = f"{musica_id}.{tipo}"
+        parcial = self.pasta / (nome + ".parcial")
+        parcial.write_bytes(dados)
+        parcial.replace(self.pasta / nome)
+        return self.banco.completar(musica_id, capa=nome)
+
+    async def _letra(self, musica_id):
+        m = self.banco.musica(musica_id)
+        achada = None
+        for titulo in dict.fromkeys((m["titulo"], titulo_base(m["titulo"]))):
+            achada = escolher(await self._procurar(titulo, m["artista"]), m["titulo"], m["artista"], m["disco"], m["duracao"])
+            if achada:
+                break
+        self.banco.letra_buscada(musica_id, self.relogio())
+        if not achada:
+            log.info("sem letra na LRCLIB: %s, %s", m["titulo"], m["artista"])
+            return False
+        self.banco.completar(musica_id, duracao=achada["duration"])
+        versos = ler_lrc(achada.get("syncedLyrics") or "", achada["duration"])
+        if versos:
+            situacao = "ok"
+        elif achada.get("plainLyrics"):
+            situacao, versos = "sem_tempo", [{"original": v.strip()} for v in achada["plainLyrics"].splitlines() if v.strip()]
+        elif achada.get("instrumental"):
+            situacao = "instrumental"
+        else:
+            return False
+        log.info("letra: %s, %d versos (%s)", m["titulo"], len(versos), situacao)
+        return self.banco.salvar_letra(musica_id, situacao, versos, "auto")
+
+    async def _procurar(self, titulo, artista):
+        async with self._vez:
+            await asyncio.sleep(max(0, self._livre_em - time.monotonic()))
+            try:
+                codigo, dados = await self.pegar(LRCLIB, {"track_name": titulo, "artist_name": artista})
+            finally:
+                self._livre_em = time.monotonic() + self.intervalo
+            if codigo == 429:
+                self._livre_em = time.monotonic() + 60 * bool(self.intervalo)
+            if codigo != 200:
+                raise OSError(f"LRCLIB respondeu {codigo}")
+            return json.loads(dados)
+
+    async def fechar(self):
+        tarefas = list(self._em_curso.values())
+        for t in tarefas:
+            t.cancel()
+        await asyncio.gather(*tarefas, return_exceptions=True)

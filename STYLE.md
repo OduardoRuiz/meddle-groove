@@ -434,7 +434,7 @@ Tempos sempre em segundos, com decimais.
 
 **`fim` é importante:** é por ele que a tela percebe um solo (mais de 15 s até o próximo verso), cresce a capa e mostra a curiosidade. A LRCLIB só dá
 o início dos versos. O servidor usa a linha vazia seguinte ou, sem ela, o início do próximo verso. Se o próximo demorar muito e não houver linha
-vazia, precisa estimar: **regra a definir no passo 4**.
+vazia, o servidor estima o fim pelo ritmo da própria letra.
 
 **3. `posicao`**: a cada escuta que confirma o ponto da música, e ao pular a agulha.
 ```json

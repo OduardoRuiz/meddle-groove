@@ -11,7 +11,7 @@ TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
 
 
-def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=()):
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=()):
     """tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
     pasta_capas = Path(pasta_capas)
     pasta_capas.mkdir(parents=True, exist_ok=True)
@@ -48,7 +48,8 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         for t in rodando:
             t.cancel()
         await asyncio.gather(*rodando, return_exceptions=True)
-        await servicos.fechar()
+        for fechar in (*ao_fechar, servicos.fechar):
+            await fechar()
 
     app = web.Application()
     app[SINAL] = sinal

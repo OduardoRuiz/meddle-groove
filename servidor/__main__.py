@@ -6,6 +6,7 @@ from aiohttp import web
 
 from . import config
 from .banco import Banco
+from .busca import Busca
 from .canal import Canal
 from .escuta import Escuta
 from .ouvido import Microfone, Ouvido
@@ -22,11 +23,12 @@ def main():
     banco = Banco(dados / "meddle.db")
     servicos = Servicos([Shazam()], c["reconhecimento"]["ordem"])  # a biblioteca e a letra entram nas próximas etapas
     canal, ouvido = Canal(), Ouvido()
+    busca = Busca(banco, canal, dados / "capas")
     microfone = Microfone(ouvido, c["microfone"]["nome"])
-    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: microfone.ligado)
+    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: microfone.ligado, busca)
     tarefas = [microfone.rodar, escuta.rodar] if c["microfone"]["ligado"] else []
     try:
-        web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
+        web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, ao_fechar=[busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:
         banco.fechar()
