@@ -3,6 +3,7 @@ O caminho é o de verdade (Canal e página). O banco é uma cópia na memória. 
   /cena?musica=12&em=30      música do banco, no segundo 30        &trad=1 ou metade   inventa tradução   &curios=3   &capa=0
   /cena?musica=12&letra=rascunho|sem_tempo|nenhuma                  /cena?estado=espera|ouvindo|procurando|desconhecida   &mic=0
   /cena?mover=1&em=80        só muda o ponto da música"""
+import asyncio
 import shutil
 import sqlite3
 import sys
@@ -18,6 +19,7 @@ from servidor.aparelho import medir  # noqa: E402
 from servidor.banco import Banco  # noqa: E402
 from servidor.busca import Busca  # noqa: E402
 from servidor.canal import Canal  # noqa: E402
+from servidor.chaves import Chaves  # noqa: E402
 from servidor.fila import Fila  # noqa: E402
 from servidor.painel import Painel  # noqa: E402
 from servidor.web import criar  # noqa: E402
@@ -54,6 +56,12 @@ class EscutaFalsa:
         return bool(self.canal.musica) and self.canal.musica["id"] == str(id_) and self.ouvir_de_novo()
 
 
+async def teste_falso(nome):
+    """Nada sai para a internet."""
+    await asyncio.sleep(0.6)
+    return (False, "Não respondeu") if SemServicos.mal and nome == "lrclib" else (True, "Respondeu")
+
+
 def main():
     origem = Path(sys.argv[1]) if len(sys.argv) > 1 else RAIZ / "dados" / "meddle.db"
     pasta = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -72,7 +80,7 @@ def main():
         q = pedido.query
         em = float(q.get("em", 0))
         if "saude" in q:
-            servicos.mal = q["saude"] == "mal"
+            SemServicos.mal = q["saude"] == "mal"
             fila._visto = fila._cota_em = time.time() + (-9999 if servicos.mal else 3600)
             busca._estado["lrclib"].update(estado="falha" if servicos.mal else "ok", desde=time.time() - 90000)
         elif "estado" in q:
@@ -103,9 +111,10 @@ def main():
                 canal.tocar(m, em, time.time())
         return web.Response(text="ok")
 
-    servicos, busca, fila = SemServicos(), Busca(banco, canal, Path(pasta.name) / "capas"), Fila(banco, canal, pasta.name)
+    chaves = Chaves(Path(pasta.name) / "servicos-desligados.json")
+    servicos, busca, fila = SemServicos(), Busca(banco, canal, Path(pasta.name) / "capas", chaves=chaves), Fila(banco, canal, pasta.name, chaves=chaves)
     fila._cota = {"semana": {"resta": .83, "volta": time.time() + 6 * 86400}, "cinco_horas": {"resta": .18, "volta": time.time() + 4000}}
-    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", escuta=EscutaFalsa(canal), painel=Painel(banco, canal, pasta.name, busca=busca), fila=fila, busca=busca,
+    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", escuta=EscutaFalsa(canal), painel=Painel(banco, canal, pasta.name, busca=busca, chaves=chaves, testar=teste_falso), fila=fila, busca=busca,
                 aparelho=lambda: medir(pasta.name) | ({"temperatura": 86} if servicos.mal else {}))
     app.router.add_get("/cena", cena)
     web.run_app(app, host="127.0.0.1", port=8771, print=None)

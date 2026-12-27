@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .chaves import Chaves
 from .conferir import COINCIDEM, confere, posicao_inicial, sem_repetir
 from .config import RAIZ
 from .filtro import parece_musica
@@ -116,7 +117,8 @@ class Adiar(Exception):
 
 
 class Descobridor:
-    def __init__(self, banco, biblioteca, servicos, busca, pasta, transcritor=None, pesquisa=None, relogio=time.time):
+    def __init__(self, banco, biblioteca, servicos, busca, pasta, transcritor=None, pesquisa=None, relogio=time.time, chaves=None):
+        self.chaves = chaves or Chaves()
         self.banco, self.biblioteca, self.servicos, self.busca, self.pasta = banco, biblioteca, servicos, busca, Path(pasta)
         self.transcritor, self.pesquisa, self.relogio = transcritor, pesquisa, relogio
         self.pasta.mkdir(parents=True, exist_ok=True)
@@ -187,6 +189,11 @@ class Descobridor:
             return
         if self.banco.sem_nome(id_) is None:
             return
+        if not self.chaves.ligado("letra"):
+            if s["trecho"] is None:
+                await self._transcrever(id_, som, ouvir=False)
+            self._deixar_para_o_dono(id_, dict(motivo="a busca pela letra cantada está desligada"))
+            return
         if s["trecho"] is None:
             await self._transcrever(id_, som)
         if self.banco.sem_nome(id_) is None:
@@ -256,13 +263,13 @@ class Descobridor:
         self.busca.pedir(musica, r)
         return True
 
-    async def _transcrever(self, id_, som):
-        """Guarda o que o Whisper entendeu e o trecho de 20 segundos, de preferência com canto."""
+    async def _transcrever(self, id_, som, ouvir=True):
+        """Guarda o que o Whisper entendeu e o trecho de 20 segundos, de preferência com canto. ouvir=False: só o trecho."""
         n, comecos = PEDACO * TAXA, []
         for parte in ONDE:
             comecos.append(int(parte * max(0, len(som) - n)))
         partes = None
-        if self.transcritor:
+        if self.transcritor and ouvir:
             arquivos = [self.pasta / f"{id_}-{k}.pedaco.wav" for k in range(len(comecos))]
             try:
                 for a, i in zip(arquivos, comecos):

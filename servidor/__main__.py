@@ -11,6 +11,7 @@ from .banco import Banco
 from .busca import Busca
 from .canal import Canal
 from .celular import Celular
+from .chaves import Chaves, testar
 from .copias import Copias
 from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
@@ -48,18 +49,21 @@ def ligar(c, copias):
     aprendiz = biblioteca and Aprendiz(biblioteca, banco)
     if not biblioteca:
         logging.warning("sem a biblioteca: falta compilar o meddle_olaf (servidor/olaf/compilar.sh)")
-    servicos = Servicos([s for s in (biblioteca, Shazam()) if s], c["reconhecimento"]["ordem"])
+    chaves = Chaves(dados / "servicos-desligados.json")
+    servicos = Servicos([s for s in (biblioteca, Shazam()) if s], c["reconhecimento"]["ordem"], chaves=chaves)
     canal, ouvido = Canal(), Ouvido()
-    busca = Busca(banco, canal, dados / "capas")
+    busca = Busca(banco, canal, dados / "capas", chaves=chaves)
+    fila = Fila(banco, canal, dados, chaves=chaves)
     descobridor = biblioteca and Descobridor(banco, biblioteca, servicos, busca, dados / "sem_nome", *(
-        (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])) if "letra" in c["reconhecimento"]["ordem"] else (None, None)))
+        (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])) if "letra" in c["reconhecimento"]["ordem"] else (None, None)), chaves=chaves)
     celular = Celular(ouvido)
     microfone = Microfone(ouvido, c["microfone"]["nome"], calado=lambda: celular.manda)
     escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: celular.manda or microfone.ligado, busca, aprendiz, descobridor, c["celular"]["volume_minimo"])
     tarefas = [escuta.rodar, copias.rodar, *([microfone.rodar] if c["microfone"]["ligado"] else []), *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])]
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
-                          painel=Painel(banco, canal, dados, escuta, busca, copias=copias, reiniciar=_parar), copias=copias, fila=Fila(banco, canal, dados), busca=busca, aparelho=lambda: medir(dados),
+                          painel=Painel(banco, canal, dados, escuta, busca, copias=copias, reiniciar=_parar, chaves=chaves,
+                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, busca=busca, aparelho=lambda: medir(dados),
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

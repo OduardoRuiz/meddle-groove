@@ -47,9 +47,10 @@ class EmPausa(Exception):
 
 
 class Servicos:
-    def __init__(self, disponiveis, ordem, limite=30.0, relogio=time.time):
+    def __init__(self, disponiveis, ordem, limite=30.0, relogio=time.time, chaves=None):
+        """chaves: diz quais o dono desligou (servidor/chaves.py)."""
         por_nome = {s.nome: s for s in disponiveis}
-        self.lista = [por_nome[n] for n in ordem if n in por_nome]
+        self.todos, self.chaves = [por_nome[n] for n in ordem if n in por_nome], chaves
         self.faltando = [n for n in ordem if n not in por_nome]
         self.limite, self.relogio = limite, relogio
         # sobre a última consulta sem resposta:
@@ -57,7 +58,12 @@ class Servicos:
         self.nao_sabem = set()           # quem disse "não sei"
         self.pista = None                # som sem nome que já tocou aqui: (impressão, posição, velocidade)
         self.volta_em = None             # hora em que fica livre quem funciona e só está no intervalo entre consultas
-        self._estado = {s.nome: dict(estado="ok", desde=relogio(), ate=0.0, vez=0.0, motivo="") for s in self.lista}
+        self._estado = {s.nome: dict(estado="ok", desde=relogio(), ate=0.0, vez=0.0, motivo="") for s in self.todos}
+
+    @property
+    def lista(self):
+        """Os que estão ligados, na ordem."""
+        return [s for s in self.todos if not self.chaves or self.chaves.ligado(s.nome)]
 
     def _muda(self, nome, estado, motivo="", ate=0.0):
         e = self._estado[nome]
@@ -82,7 +88,8 @@ class Servicos:
         """O primeiro que souber responde. Um serviço com defeito não derruba os outros.
         recusa: função que diz se um Resultado é uma música que o dono já recusou. Vale como "não sei", e o seguinte é consultado."""
         self.todos_responderam, self.nao_sabem, self.volta_em, self.pista = False, set(), None, None
-        for s in self.lista:
+        lista = self.lista      # o dono pode mexer nas chaves enquanto a resposta vem
+        for s in lista:
             if not self._livre(s):
                 e = self._estado[s.nome]
                 if e["estado"] == "ok":
@@ -102,7 +109,7 @@ class Servicos:
                     return r
                 self.nao_sabem.add(s.nome)
                 self.pista = getattr(s, "pista", None) or self.pista
-        self.todos_responderam = bool(self.lista) and len(self.nao_sabem) == len(self.lista)
+        self.todos_responderam = bool(lista) and len(self.nao_sabem) == len(lista)
         return None
 
     async def consultar(self, nome, som):
@@ -116,11 +123,11 @@ class Servicos:
         return bool(r) or nome in so_ele.nao_sabem, r
 
     async def fechar(self):
-        for s in self.lista:
+        for s in self.todos:
             if hasattr(s, "fechar"):
                 await s.fechar()
 
     def saude(self):
         vivos = [{"nome": s.nome, "ordem": n, "estado": e["estado"], "desde": e["desde"], "motivo": e["motivo"]}
-                 for n, s in enumerate(self.lista, 1) for e in [self._estado[s.nome]]]
+                 for n, s in enumerate(self.todos, 1) for e in [self._estado[s.nome]]]
         return vivos + [{"nome": n, "ordem": None, "estado": "nao_instalado", "desde": None, "motivo": ""} for n in self.faltando]

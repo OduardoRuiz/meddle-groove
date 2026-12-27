@@ -10,6 +10,7 @@ from pathlib import Path
 from aiohttp import web
 
 from . import assinatura, tradutor
+from .chaves import Chaves
 from .versos import codigo
 
 log = logging.getLogger(__name__)
@@ -28,7 +29,8 @@ def _nomes(m):
 
 
 class Fila:
-    def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0):
+    def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0, chaves=None):
+        self.chaves = chaves or Chaves()
         self.banco, self.canal, self.relogio, self.olhar = banco, canal, relogio, olhar
         self._fora = {}            # {(serviço, música): hora em que pode sair de novo}: já está com um ajudante, ou falhou há pouco
         self._falhas, self._visto, self._cota, self._cota_em = {}, 0.0, None, 0.0
@@ -109,7 +111,7 @@ class Fila:
     def _proxima(self, so_traducao=False):
         """Primeiro a que está tocando, depois a mais nova. Na mesma música, a tradução vai antes."""
         agora, na_tela = self.relogio(), self.canal.musica and int(self.canal.musica["id"])
-        tudo = [(TRADUCAO, m, versos) for m, versos in tradutor.faltam(self.banco)] + ([] if so_traducao else [(CURIOSIDADES, m, None) for m in self._sem_curiosidades()])
+        tudo = [(TRADUCAO, m, versos) for m, versos in tradutor.faltam(self.banco) if self.chaves.ligado("traducao")] + ([] if so_traducao or not self.chaves.ligado("curiosidades") else [(CURIOSIDADES, m, None) for m in self._sem_curiosidades()])
         return max((x for x in tudo if self._fora.get((x[0], x[1]["id"]), 0) <= agora),
                    key=lambda x: (x[1]["id"] == na_tela, x[0] == TRADUCAO, x[1]["id"]), default=None)
 

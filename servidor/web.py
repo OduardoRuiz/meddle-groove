@@ -48,7 +48,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
             "corte": round(escuta.volume_minimo) if escuta else None,
             "som_vem_de": escuta.ouvido.fonte if escuta and canal.estado["microfone"] else None,
             "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "sem_nome": {"procurando": conta.get("procurando", 0), "esperando_o_dono": conta.get("do_dono", 0)}, "servicos": lista,
-            "ajudante": fila.saude() if fila else None, "sites": busca.saude() if busca else [], "backup": copias.saude() if copias else None, "agora": time.time(),
+            "ajudante": fila.saude() if fila else None, "sites": busca.saude() if busca else [], "backup": copias.saude() if copias else None, "agora": time.time(), "desligados": sorted(painel.chaves.desligados) if painel else [],
             "aparelho": await asyncio.to_thread(aparelho) if aparelho else None}, headers={"Cache-Control": "no-store"})
 
     async def ouvir(pedido):

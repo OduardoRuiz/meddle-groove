@@ -16,6 +16,7 @@ from aiohttp import web
 
 from . import tradutor
 from .busca import tipo_da_imagem
+from .chaves import PODEM, Chaves, Desligado
 from .conferir import posicao_inicial
 from .letras import calcular_fins, ler_colado, sem_remaster
 from .senha import MINIMO, Senha
@@ -65,8 +66,10 @@ def _tempo(v):
 
 
 class Painel:
-    def __init__(self, banco, canal, pasta_dados, escuta=None, busca=None, desfazer=DESFAZER, copias=None, reiniciar=None):
-        """reiniciar: função que para o servidor e liga de novo, para trocar os arquivos na hora de restaurar um backup."""
+    def __init__(self, banco, canal, pasta_dados, escuta=None, busca=None, desfazer=DESFAZER, copias=None, reiniciar=None, chaves=None, testar=None):
+        """reiniciar: função que para o servidor e liga de novo, para trocar os arquivos na hora de restaurar um backup.
+        testar: função que pergunta a um serviço se ele está funcionando (servidor/chaves.py)."""
+        self.chaves, self.testar = chaves or Chaves(), testar
         self.copias, self.reiniciar = copias, reiniciar
         self.banco, self.canal, self.escuta, self.busca = banco, canal, escuta, busca
         self.dados, self.prazo = Path(pasta_dados), desfazer
@@ -255,6 +258,8 @@ class Painel:
             return web.json_response({"achadas": []})
         try:
             return web.json_response({"achadas": await self.busca.capas(termo)})
+        except Desligado:
+            raise Recusa("O iTunes está desligado em Saúde. Ligue de novo ou envie uma foto.", 409) from None
         except Exception as erro:
             log.warning("procura de capa: %r", erro)
             raise Recusa("A busca na internet falhou. Tente de novo ou envie uma foto.", 502)
@@ -323,6 +328,24 @@ class Painel:
                 self.banco.mudar_curiosidades(m["id"], agora)
                 self._avisar(m["id"])
         return web.json_response({"desfazer": self._pode_desfazer(volta)})
+
+    # --- serviços ---
+    def _servico(self, pedido, tambem=()):
+        if (nome := pedido.match_info["nome"]) not in (*PODEM, *tambem):
+            raise Recusa("Este serviço não existe.", 404)
+        return nome
+
+    async def ligar_servico(self, pedido):
+        nome, d = self._servico(pedido), await pedido.json()
+        self.chaves.mudar(nome, d["ligado"] is True)
+        return web.json_response({})
+
+    async def testar_servico(self, pedido):
+        nome = self._servico(pedido, ("biblioteca",))
+        if not self.chaves.ligado(nome):
+            raise Recusa("Este serviço está desligado.", 409)
+        respondeu, diz = await self.testar(nome)
+        return web.json_response({"ok": respondeu, "diz": diz})
 
     # --- backup ---
     async def fazer_backup(self, _):
@@ -432,6 +455,8 @@ class Painel:
             return web.json_response({"achadas": []})
         try:
             return web.json_response({"achadas": await self.busca.sugestoes(termo)})
+        except Desligado:
+            raise Recusa("O iTunes está desligado em Saúde. Ligue de novo ou escreva o nome.", 409) from None
         except Exception as erro:
             log.warning("procura do dono: %r", erro)
             raise Recusa("A busca na internet falhou. Tente de novo ou escreva o nome.", 502)
@@ -534,4 +559,5 @@ class Painel:
                 web.delete(API + r"/musica/{id:\d+}/curiosidade", self.apagar_curiosidade), web.post(API + r"/musica/{id:\d+}/ler", self.ler_letra),
                 web.post(API + r"/musica/{id:\d+}/letra", self.salvar_letra), web.post(API + r"/musica/{id:\d+}/traducao", self.traduzir_a_mao),
                 web.post(API + r"/sem_nome/{id:\d+}/nome", self.dar_nome), web.delete(API + r"/sem_nome/{id:\d+}", self.apagar_sem_nome),
-                web.post(f"{API}/procurar", self.procurar), web.post(f"{API}/procurar_capa", self.procurar_capa), web.post(f"{API}/capa", self.trocar_capa), web.post(f"{API}/traducoes", self.receber_traducao)]
+                web.post(f"{API}/procurar", self.procurar), web.post(f"{API}/procurar_capa", self.procurar_capa), web.post(f"{API}/capa", self.trocar_capa),
+                web.post(API + "/servico/{nome}", self.ligar_servico), web.post(API + "/servico/{nome}/testar", self.testar_servico), web.post(f"{API}/traducoes", self.receber_traducao)]

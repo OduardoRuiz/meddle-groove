@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
+from .chaves import Chaves, Desligado
 from .letras import escolher, ler_lrc, simples, titulo_base
 
 log = logging.getLogger(__name__)
@@ -47,11 +48,23 @@ def tipo_da_imagem(dados):
 
 
 class Busca:
-    def __init__(self, banco, canal, pasta_capas, pegar=pegar, relogio=time.time, intervalo=INTERVALO):
+    def __init__(self, banco, canal, pasta_capas, pegar=pegar, relogio=time.time, intervalo=INTERVALO, chaves=None):
+        self.chaves = chaves or Chaves()
         self.banco, self.canal, self.pasta = banco, canal, Path(pasta_capas)
         self.pegar, self.relogio, self.intervalo = pegar, relogio, intervalo
         self._em_curso, self._vez, self._livre_em = {}, asyncio.Lock(), 0.0
         self._estado = {n: {"nome": n, "estado": None, "desde": None} for n in ("lrclib", "itunes")}     # None: ainda não foi preciso
+
+    def _exige(self, nome):
+        if not self.chaves.ligado(nome):
+            raise Desligado(nome)
+
+    async def testar(self, nome):
+        """Uma pergunta só, com uma música que os dois conhecem."""
+        if nome == "lrclib":
+            await self._procurar("Echoes", "Pink Floyd")
+        else:
+            await self.capas("Pink Floyd Meddle")
 
     def saude(self):
         return list(self._estado.values())
@@ -73,8 +86,8 @@ class Busca:
     def pedir(self, musica_id, r):
         """Chamado a cada reconhecimento. Não faz nada se já está buscando ou se não falta nada."""
         m = self.banco.musica(musica_id)
-        capa = (r.capa_url or m["capa_url"]) if not m["capa"] else None
-        letra = m["letra"] == "sem_letra" and m["letra_origem"] == "auto" and self.relogio() - (m["letra_buscada_em"] or 0) > DE_NOVO
+        capa = (r.capa_url or m["capa_url"]) if not m["capa"] and self.chaves.ligado("itunes") else None
+        letra = self.chaves.ligado("lrclib") and m["letra"] == "sem_letra" and m["letra_origem"] == "auto" and self.relogio() - (m["letra_buscada_em"] or 0) > DE_NOVO
         if musica_id in self._em_curso or not (capa or letra):
             return None
         t = asyncio.create_task(self._buscar(musica_id, capa, letra))
@@ -152,12 +165,15 @@ class Busca:
 
     async def letra_de(self, titulo, artista):
         """A letra que a LRCLIB tem com esse nome: (situação, versos, duração), ou None."""
+        if not self.chaves.ligado("lrclib"):
+            return None
         achada = escolher(await self._procurar(titulo_base(titulo), artista), titulo, artista)
         situacao, versos = _ler(achada) if achada else ("sem_letra", [])
         return (situacao, versos, achada["duration"]) if versos else None
 
     async def sugestoes(self, termo):
         """Até 6 músicas do iTunes com esse nome, para o dono escolher."""
+        self._exige("itunes")
         codigo, dados = await self._pegar("itunes", ITUNES, {"term": termo, "entity": "song", "limit": "6", "country": "BR"})
         if codigo != 200:
             raise OSError(f"iTunes respondeu {codigo}")
@@ -172,6 +188,7 @@ class Busca:
 
     async def capas(self, termo):
         """Até 12 discos do iTunes com esse nome, para o dono escolher a capa."""
+        self._exige("itunes")
         codigo, dados = await self._pegar("itunes", ITUNES, {"term": termo, "entity": "album", "limit": "12", "country": "BR"})
         if codigo != 200:
             raise OSError(f"iTunes respondeu {codigo}")
@@ -180,6 +197,8 @@ class Busca:
 
     async def capa_de(self, titulo, artista):
         """(endereço da capa, disco, ano) no iTunes. Tudo None se ele não tiver exatamente esta música."""
+        if not self.chaves.ligado("itunes"):
+            return None, None, None
         codigo, dados = await self._pegar("itunes", ITUNES, {"term": f"{artista} {titulo_base(titulo)}", "entity": "song", "limit": "10", "country": "BR"})
         for c in json.loads(dados).get("results", []) if codigo == 200 else []:
             if simples(c.get("artistName")) == simples(artista) and simples(titulo_base(c.get("trackName") or "")) == simples(titulo_base(titulo)):
