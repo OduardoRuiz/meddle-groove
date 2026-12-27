@@ -392,6 +392,10 @@ class Banco:
         with self.c:
             self.c.execute("UPDATE historico SET tocou = ? - inicio WHERE id = ? AND ? - inicio - tocou >= 10", (hora, historico_id, hora))
 
+    def mudar_inicio(self, historico_id, hora):
+        with self.c:
+            self.c.execute("UPDATE historico SET inicio = ?, tocou = 0 WHERE id = ?", (hora, historico_id))
+
     # --- o que vai para as telas (STYLE.md, seção 12) ---
     def mensagem_musica(self, musica_id):
         m = self.musica(musica_id)

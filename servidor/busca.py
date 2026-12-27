@@ -135,7 +135,8 @@ class Busca:
             url, ano = c.get("artworkUrl100"), (c.get("releaseDate") or "")[:4]
             if c.get("trackName") and c.get("artistName"):
                 achadas.append({"titulo": c["trackName"], "artista": c["artistName"], "disco": c.get("collectionName"),
-                                "ano": int(ano) if ano.isdigit() else None, "capa_url": url and url.replace("100x100", "400x400")})
+                                "ano": int(ano) if ano.isdigit() else None,
+                                "duracao": c["trackTimeMillis"] / 1000 if c.get("trackTimeMillis") else None, "capa_url": url and url.replace("100x100", "400x400")})
         return achadas
 
     async def capa_de(self, titulo, artista):

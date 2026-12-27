@@ -180,6 +180,16 @@ class TesteEscuta(Base):
         self.assertNotEqual(self.canal.estado["estado"], "tocando")
         self.assertAlmostEqual(len(guardados[0].amostras) / TAXA, 60, delta=1)
 
+    async def test_barulho_entre_o_aviso_e_o_play(self):
+        for quieto in (3, 11):
+            self.montar(lambda t: None)
+            id_ = self.banco.achar_ou_criar(Resultado("dono", 0, titulo="A", artista="Banda"))
+            await self.tocar(silencio(5))
+            self.escuta.comecou(id_)
+            await self.tocar(musica(3), silencio(quieto), musica(40))
+            self.assertEqual(self.canal.estado["estado"], "tocando")
+            self.assertAlmostEqual(self.canal.posicao["medida_em"] - self.canal.posicao["posicao"] - INICIO, 8 + quieto, delta=0.2)
+
     async def test_aviso_do_dono_vence_se_nada_tocar(self):
         self.montar(lambda t: None)
         id_ = self.banco.achar_ou_criar(Resultado("dono", 0, titulo="A", artista="Banda"))

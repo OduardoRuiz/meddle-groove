@@ -33,6 +33,7 @@ PARADO = 1.5         # som baixo que varia menos que isso, em dB, por 16 s é ru
 CORTE_MENOR = -45.0  # numa sala muito quieta, não descer mais que isso
 PERTO = 3            # o dono avisa que a música começou: som que começou até tantos segundos antes ou depois é ela
 AVISO = 20           # o aviso do dono vale por tantos segundos, se nada tocar
+FALSO = 8            # som mais curto que isso, logo depois do aviso, não era a música
 ANTERIOR = 900       # a música anterior só é pista se tocou há menos que isso
 
 
@@ -106,7 +107,9 @@ class Escuta:
                 self._som_desde = hora       # faixa nova, ou a mesma depois de uma parada
                 self._proxima = 0.0
                 self._nao_sei = self._insistiu = 0
-                if self.tocando and self.tocando["dono"] and hora - self._calado_desde < PAUSA_MISTERIO:
+                if self._recem_avisada(self._calado_desde or hora) and hora - self._calado_desde >= PAUSA_MISTERIO:
+                    self._recomecar(hora)             # o som de antes não era ela: a música começa aqui
+                elif self.tocando and self.tocando["dono"] and hora - self._calado_desde < PAUSA_MISTERIO:
                     self.tocando["pausa"] = None      # parada no meio da música, que só o dono sabe qual é
                 elif self.tocando:
                     if self.tocando["dono"]:          # acabou: o que foi ouvido até a pausa ainda é dela
@@ -134,13 +137,13 @@ class Escuta:
             self._atender_o_dono(agora, calado)
         if self._som_desde is None or calado >= SILENCIO:
             self._fechar_misterio(self._calado_desde or agora)
-            self._parar("espera", microfone=True)
+            self._calou(agora)
             self._som_desde = None
             return
         novinha = self.tocando and self.tocando["dono"] and agora - self.tocando["desde"] < SILENCIO     # os últimos 10 s ainda têm o silêncio de antes
         if not novinha and presenca(self.ouvido.ultimos(SILENCIO).amostras, self.volume_minimo) < QUIETO:
             self._fechar_misterio(agora - SILENCIO)
-            self._parar("espera", microfone=True)
+            self._calou(agora)
             return
         if self._misterio and agora - self._misterio["desde"] >= TRECHO_MAXIMO and not self._misterio["guardado"]:
             self._fechar_misterio(agora)              # antes de o som sair da memória. O resto deste som não é guardado
@@ -247,6 +250,21 @@ class Escuta:
         m = self.banco.mensagem_musica(id_)
         self.canal.tocar(m, 0.0, comecou, 1.0, self.banco.musica(id_)["ajuste"])
         log.info("o dono disse: %s, %s", m["titulo"], m["artista"])
+
+    def _recem_avisada(self, hora):
+        """O dono acabou de avisar, e o som parou logo em seguida: podia ser um clique ou o resto do que tocava antes."""
+        t = self.tocando
+        return bool(t and t["dono"] and len(t["marcas"]) == 1 and hora - t["desde"] < FALSO)
+
+    def _calou(self, agora):
+        if self._recem_avisada(self._calado_desde or agora):
+            self._aviso = (self.tocando["id"], self.tocando["desde"])      # foi só um barulho antes do play: o aviso ainda vale
+        self._parar("espera", microfone=True)
+
+    def _recomecar(self, hora):
+        self.tocando.update(marcas=[(hora, 0.0, 1.0)], desde=hora, pausa=None)
+        self.banco.mudar_inicio(self.tocando["historico"], hora)
+        self.canal.mover(0.0, hora, 1.0, self.banco.musica(self.tocando["id"])["ajuste"])
 
     def _marcar(self, hora):
         """Confirma a posição sem ninguém ter reconhecido, porque o dono disse que música é."""

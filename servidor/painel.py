@@ -274,6 +274,8 @@ class Painel:
                 disco=_texto(d, "disco"), ano=_ano(d), capa_url=_texto(d, "capa_url", maximo=500))
             ja = self.banco._um("SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE", titulo, artista)
             id_ = ja["id"] if ja else (nova := self.banco.criar_musica(titulo, artista, "dono", **resto))
+        if nova and isinstance(d.get("duracao"), (int, float)) and 10 < d["duracao"] < 7200:
+            self.banco.completar(nova, duracao=float(d["duracao"]))
         foto = self.banco.fotografar_sem_nome(s["id"])
         inicio, ponto = self._ponto(id_, s), "certo"
         if inicio is None and (vizinho := self.banco.pedaco_vizinho(id_, s)):
