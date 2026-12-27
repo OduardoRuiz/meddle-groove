@@ -1,8 +1,8 @@
-"""Monta playlists no Spotify do dono com os discos do catálogo, para tocar perto do microfone e a biblioteca aprender.
+"""Monta uma playlist no Spotify do dono com os discos do catálogo, para tocar perto do microfone e a biblioteca aprender.
 
     python utilidades/playlists.py entrar CLIENT_ID   autoriza no navegador, uma vez
     python utilidades/playlists.py procurar           acha os discos e mostra o que ficou em dúvida
-    python utilidades/playlists.py criar              cria as playlists, privadas
+    python utilidades/playlists.py criar              cria a playlist, privada
 
 Usa a API oficial, no acesso pessoal, sem senha nem chave secreta (PKCE). O limite de pedidos não é divulgado: cada passo é salvo em
 dados/spotify, e rodar de novo continua de onde parou."""
@@ -16,7 +16,7 @@ CONTAS, API = "https://accounts.spotify.com", "https://api.spotify.com/v1"
 PORTA = 8899
 VOLTA = f"http://127.0.0.1:{PORTA}/callback"
 PAUSA = 1.0                 # segundos entre pedidos
-HORAS = 4                   # tamanho de cada playlist
+NOME = "Meddle Groove"
 APRENDIDA = 0.8             # parte da música que a biblioteca já precisa ter para ela ficar de fora
 
 
@@ -62,19 +62,6 @@ def escolher(disco, achados):
         return None, None
     nota, a = max(notas, key=lambda x: x[0])
     return a, "igual" if nota[0] and not varios else "conferir"
-
-
-def repartir(discos, horas=HORAS):
-    """Junta os discos, sem partir nenhum, em grupos de umas tantas horas."""
-    grupos, atual, soma = [], [], 0
-    for d in discos:
-        tempo = sum(f["ms"] for f in d["faixas"])
-        if atual and soma + tempo > horas * 3_600_000 * 1.1:
-            grupos.append(atual)
-            atual, soma = [], 0
-        atual.append(d)
-        soma += tempo
-    return grupos + ([atual] if atual else [])
 
 
 class Guardado:
@@ -229,7 +216,7 @@ def montar(discos, achados, fora, famosos=()):
                 faixas.append(f)
         if faixas:
             prontos.append({"codigo": d["codigo"], "faixas": faixas})
-    return repartir(prontos)
+    return prontos
 
 
 def criar(spotify, plano, diz=print):
@@ -284,14 +271,14 @@ def main():
             return procurar(spotify, discos, achados)
         if not plano.d or op.passo == "plano":
             if any(p["id"] or p["criando"] for p in plano.d.get("playlists", [])):
-                raise Parou("as playlists já começaram a ser criadas; o plano não muda mais.")
+                raise Parou("a playlist já começou a ser criada; o plano não muda mais.")
             if faltam := [d["codigo"] for d in discos if d["codigo"] not in achados.d]:
                 raise Parou(f"faltam procurar {len(faltam)} discos: rode o passo 'procurar'.")
             famosos = pasta / "famosos.txt"
-            grupos = montar(discos, achados, aprendidas(op.dados / "meddle.db"), famosos.read_text("utf-8").splitlines() if famosos.exists() else ())
-            plano.d = {"playlists": [{"nome": f"Meddle Groove {n:02}", "id": None, "criando": False, "postas": 0, "discos": [d["codigo"] for d in g],
-                                      "uris": [f["uri"] for d in g for f in d["faixas"]],
-                                      "horas": round(sum(f["ms"] for d in g for f in d["faixas"]) / 3_600_000, 1)} for n, g in enumerate(grupos, 1)]}
+            prontos = montar(discos, achados, aprendidas(op.dados / "meddle.db"), famosos.read_text("utf-8").splitlines() if famosos.exists() else ())
+            faixas = [f for d in prontos for f in d["faixas"]]
+            plano.d = {"playlists": [{"nome": NOME, "id": None, "criando": False, "postas": 0, "discos": [d["codigo"] for d in prontos],
+                                      "uris": [f["uri"] for f in faixas], "horas": round(sum(f["ms"] for f in faixas) / 3_600_000, 1)}]}
             plano.salvar()
         if op.passo == "plano":
             for p in plano.d["playlists"]:

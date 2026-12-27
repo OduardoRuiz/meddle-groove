@@ -39,14 +39,10 @@ class Escolha(unittest.TestCase):
         f = lambda a, t: {"uri": t, "titulo": t, "artista": a, "ms": 3_600_000}
         achados = p.Guardado("nao-existe.json", {"D1": {"faixas": [f("The Beatles", "Help!"), f("The Beatles", "Girl")]}, "D2": {"faixas": [f("Zander", "Bug"), f("Zander", "Sabe")]},
                                                  "D3": {"faixas": [f("The Beatles", "Help! - Remastered 2009")]}, "D4": None})
-        grupos = p.montar([disco("D1", "The Beatles", "a"), disco("D2", "Zander", "b"), disco("D3", "The Beatles", "c"), disco("D4", "X", "d")], achados,
+        prontos = p.montar([disco("D1", "The Beatles", "a"), disco("D2", "Zander", "b"), disco("D3", "The Beatles", "c"), disco("D4", "X", "d")], achados,
                           {("zander", "sabe")}, ["the beatles"])
-        self.assertEqual([[x["codigo"] for x in g] for g in grupos], [["D2", "D1"]])
-        self.assertEqual([x["uri"] for d in grupos[0] for x in d["faixas"]], ["Bug", "Help!", "Girl"])
-
-    def test_reparte_sem_partir_disco(self):
-        ds = [{"codigo": n, "faixas": [{"ms": h * 3_600_000}]} for n, h in (("a", 3), ("b", 1), ("c", 1), ("d", 9))]
-        self.assertEqual([[d["codigo"] for d in g] for g in p.repartir(ds)], [["a", "b"], ["c"], ["d"]])
+        self.assertEqual([d["codigo"] for d in prontos], ["D2", "D1"])
+        self.assertEqual([x["uri"] for d in prontos for x in d["faixas"]], ["Bug", "Help!", "Girl"])
 
     def test_so_deixa_de_fora_o_que_aprendeu_quase_inteiro(self):
         with tempfile.TemporaryDirectory() as t:
