@@ -692,11 +692,19 @@ var menosMov = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)'
 document.body.classList.toggle('calmo', par.anima ? par.anima !== '1' : menosMov);
 
 /* ================= ligação com o servidor ================= */
-var canal = null, vivo = seg(), tentei = 0;
+var canal = null, vivo = seg(), tentei = 0, versao = null;
+/* o app fica aberto por dias: se a página mudou no servidor, ela se carrega de novo ao religar */
+function confereVersao() {
+  fetch('/', { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+    var v = r.ok && r.headers.get('ETag'); if (!v) return;
+    if (versao && v !== versao) location.reload(); else versao = v;
+  }).catch(function () {});
+}
 function ligar() {
   if (canal) canal.close();
   tentei = seg();
   canal = new EventSource('/eventos');
+  canal.onopen = confereVersao;
   canal.onmessage = function (e) {
     var m = JSON.parse(e.data);
     vivo = seg();

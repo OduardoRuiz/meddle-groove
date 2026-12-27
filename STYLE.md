@@ -466,5 +466,6 @@ vazia, o servidor estima o fim pelo ritmo da própria letra.
 - NOT SYNCED: a capa encolhe 6 s depois de a música aparecer. Na TV, as páginas seguem a duração; sem ela, trocam a cada 30 s.
 - Correção de até 1 s para trás só segura o verso, para ele não ir e voltar.
 - 15 s sem notícia: NO SIGNAL, e a página refaz a ligação. Também refaz ao voltar para a frente.
+- Ao religar, a página confere se há versão nova no servidor (`ETag`) e, se houver, se carrega de novo. O app fica aberto por dias.
 - O modo escuro do Android mudava as cores (a moldura creme ficava cinza). A página avisa que já é escura, e o app desliga esse efeito.
 - Pendente: mostrar a `fonte` na faixa da TV, se o dono quiser. Letras fora do alfabeto latino usam a fonte do aparelho; russo conferido no PC.
