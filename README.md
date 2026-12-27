@@ -60,6 +60,7 @@ só o texto. No fim o som é apagado; sem nome, sobra um trecho de 20 segundos p
 | `testes/` | os testes de viabilidade e, em `testes/servidor`, os testes do servidor. `testes/tela/simula.py` mostra as telas sem música tocando |
 | `catalogo/` | ferramentas para catalogar os discos |
 | `STYLE.md` | guia visual e o formato das mensagens entre servidor e telas |
+| `BACKUP.md` | o que o backup automático guarda, como levar as cópias para outro lugar e como restaurar |
 
 ## Créditos e licença
 Reconhecimento de som com o [Olaf](https://github.com/JorenSix/Olaf), de Joren Six (AGPL-3.0). Fontes Fredoka e IBM Plex, com licença em

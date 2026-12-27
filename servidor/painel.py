@@ -63,7 +63,9 @@ def _tempo(v):
 
 
 class Painel:
-    def __init__(self, banco, canal, pasta_dados, escuta=None, busca=None, desfazer=DESFAZER):
+    def __init__(self, banco, canal, pasta_dados, escuta=None, busca=None, desfazer=DESFAZER, copias=None, reiniciar=None):
+        """reiniciar: função que para o servidor e liga de novo, para trocar os arquivos na hora de restaurar um backup."""
+        self.copias, self.reiniciar = copias, reiniciar
         self.banco, self.canal, self.escuta, self.busca = banco, canal, escuta, busca
         self.dados, self.prazo = Path(pasta_dados), desfazer
         self.senha = Senha(self.dados / "senha-do-painel.json")
@@ -270,6 +272,38 @@ class Painel:
                 self._avisar(m["id"])
         return web.json_response({"desfazer": self._pode_desfazer(volta)})
 
+    # --- backup ---
+    async def fazer_backup(self, _):
+        try:
+            return web.json_response({"nome": await self.copias.fazer()})
+        except OSError as erro:
+            raise Recusa(f"Não consegui fazer o backup: {erro.strerror or erro}.", 500) from None
+
+    def _copia(self, pedido):
+        if not self.copias or not (arquivo := self.copias.arquivo(pedido.match_info["nome"])):
+            raise Recusa("Este backup não existe mais.", 404)
+        return arquivo
+
+    async def baixar_backup(self, pedido):
+        """Só com a senha, embora seja leitura: dentro vão os documentos do projeto e a chave que assina o app."""
+        if not self.senha.vale(pedido.cookies.get("painel")):
+            raise Recusa("Entre com a senha para baixar.", 401)
+        a = self._copia(pedido)
+        return web.FileResponse(a, headers={"Content-Disposition": f'attachment; filename="{a.name}"', "Cache-Control": "no-store"})
+
+    async def restaurar_backup(self, pedido):
+        nome = self._copia(pedido).name
+        if nome.endswith("-sons.zip"):
+            raise Recusa("Os sons voltam sozinhos quando faltam.")
+        try:
+            await asyncio.to_thread(self.copias.conferir, nome)
+        except Exception as erro:
+            log.warning("backup %s não serve: %r", nome, erro)
+            raise Recusa("Este backup está estragado ou é de uma versão mais nova. Nada foi mudado.") from None
+        self.copias.pedido = nome
+        asyncio.get_running_loop().call_later(0.5, self.reiniciar)      # dá tempo de a resposta sair
+        return web.json_response({"nome": nome})
+
     def _sumir(self, pasta, nome):
         if nome:
             (self.dados / pasta / nome).unlink(missing_ok=True)
@@ -441,7 +475,8 @@ class Painel:
 
     def rotas(self):
         return [web.get(f"{API}/tudo", self.tudo), web.get(API + r"/musica/{id:\d+}", self.musica), web.get(API + r"/trecho/{id:\d+}", self.trecho),
-                web.get(f"{API}/pedido", self.pedido_md), web.post(f"{API}/entrar", self.entrar), web.post(f"{API}/sair", self.sair),
+                web.get(f"{API}/pedido", self.pedido_md), web.post(f"{API}/entrar", self.entrar), web.post(f"{API}/backup", self.fazer_backup),
+                web.get(API + "/backup/{nome}", self.baixar_backup), web.post(API + "/backup/{nome}/restaurar", self.restaurar_backup), web.post(f"{API}/sair", self.sair),
                 web.post(API + r"/desfazer/{n:\d+}", self.desfazer), web.post(API + r"/musica/{id:\d+}/nome", self.corrigir_nome),
                 web.delete(API + r"/musica/{id:\d+}", self.apagar_musica), web.post(API + r"/musica/{id:\d+}/comecou", self.comecou),
                 web.delete(API + r"/musica/{id:\d+}/curiosidade", self.apagar_curiosidade), web.post(API + r"/musica/{id:\d+}/ler", self.ler_letra),

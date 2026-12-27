@@ -11,6 +11,7 @@ from .banco import Banco
 from .busca import Busca
 from .canal import Canal
 from .celular import Celular
+from .copias import Copias
 from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
 from .fila import Fila
@@ -22,14 +23,28 @@ from .servicos.shazam import Shazam
 from .web import criar
 
 
+def _parar():
+    raise web.GracefulExit()
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("shazamio_core").setLevel(logging.WARNING)
     c = config.ler(sys.argv[1] if len(sys.argv) > 1 else None)
+    copias = Copias(c["servidor"]["dados"], config.RAIZ, c["backup"]["outra_pasta"])
+    ligar(c, copias)
+    while copias.pedido:          # o dono mandou restaurar um backup: troca os arquivos com tudo fechado e liga de novo
+        copias.aplicar()
+        ligar(c, copias)
+
+
+def ligar(c, copias):
+    """Fica aqui até o servidor parar."""
     dados = c["servidor"]["dados"]
     banco = Banco(dados / "meddle.db")
     programa = achar_programa(config.RAIZ / "ferramentas")
     biblioteca = programa and Biblioteca(programa, dados / "impressoes", banco, c["biblioteca"]["combinacoes"])
+    copias.biblioteca = biblioteca
     aprendiz = biblioteca and Aprendiz(biblioteca, banco)
     if not biblioteca:
         logging.warning("sem a biblioteca: falta compilar o meddle_olaf (servidor/olaf/compilar.sh)")
@@ -41,10 +56,10 @@ def main():
     celular = Celular(ouvido)
     microfone = Microfone(ouvido, c["microfone"]["nome"], calado=lambda: celular.manda)
     escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: celular.manda or microfone.ligado, busca, aprendiz, descobridor, c["celular"]["volume_minimo"])
-    tarefas = [escuta.rodar, *([microfone.rodar] if c["microfone"]["ligado"] else []), *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])]
+    tarefas = [escuta.rodar, copias.rodar, *([microfone.rodar] if c["microfone"]["ligado"] else []), *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])]
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
-                          painel=Painel(banco, canal, dados, escuta, busca), fila=Fila(banco, canal, dados), busca=busca, aparelho=lambda: medir(dados),
+                          painel=Painel(banco, canal, dados, escuta, busca, copias=copias, reiniciar=_parar), copias=copias, fila=Fila(banco, canal, dados), busca=busca, aparelho=lambda: medir(dados),
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

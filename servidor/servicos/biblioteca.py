@@ -29,6 +29,7 @@ class Biblioteca:
         self.programa, self.pasta, self.banco, self.combinacoes = str(programa), Path(pasta), banco, combinacoes
         self.pasta.mkdir(parents=True, exist_ok=True)
         self.pista = None
+        self.escrevendo = asyncio.Lock()       # o backup dos sons também o usa
 
     async def _rodar(self, comando, valor, amostras, com_calma=False):
         chamada, extra = [self.programa, comando, str(self.pasta), str(valor)], {}
@@ -72,7 +73,8 @@ class Biblioteca:
         return None
 
     async def guardar(self, impressao_id, amostras):
-        await self._rodar("guardar", impressao_id, amostras, com_calma=True)
+        async with self.escrevendo:
+            await self._rodar("guardar", impressao_id, amostras, com_calma=True)
 
     def tamanho(self):
         arquivo = self.pasta / "data.mdb"

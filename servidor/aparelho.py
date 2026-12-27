@@ -35,9 +35,9 @@ def _temperatura(raiz):
     return round(max(lidas)) if lidas else None
 
 
-def _tamanho(pasta):
+def _tamanho(pasta, forma="*"):
     total = 0
-    for a in pasta.rglob("*"):
+    for a in pasta.glob(forma):
         try:
             total += a.stat().st_size if a.is_file() else 0
         except OSError:
@@ -53,4 +53,4 @@ def medir(pasta, raiz="/"):
         disco = {"total": d.total, "livre": d.free}
     except OSError:
         disco = None
-    return {"temperatura": _temperatura(raiz), "memoria": _memoria(raiz), "disco": disco, "biblioteca": _tamanho(pasta)}
+    return {"temperatura": _temperatura(raiz), "memoria": _memoria(raiz), "disco": disco, "biblioteca": sum(_tamanho(pasta / p) for p in ("capas", "impressoes", "sem_nome")) + _tamanho(pasta, "meddle.db*")}

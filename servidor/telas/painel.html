@@ -305,6 +305,8 @@ textarea::placeholder { color: var(--text-muted); }
 .med b { display: block; font: 600 30px/1.2 'Fredoka', sans-serif; } .med.ruim b { color: var(--err-text); } .med.ruim .medida i { background: var(--err-text); } .med.meio b { color: var(--amber-led); } .med.meio .medida i { background: var(--amber-led); }
 .serv { display: grid; grid-template-columns: 24px minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; align-items: center; min-height: 64px; padding: 8px 4px; } .ordem { color: var(--amber-led); }
 .serv .luz { display: flex; align-items: center; }
+.copia { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; min-height: 64px; padding: 10px 4px; } .copia b, .copia small { display: block; } .copia b { font-weight: 600; } .copia small { font-size: 14px; color: var(--text-muted); } .copia .acoes { display: flex; gap: 10px; margin: 0; }
+.bloco .topo { margin-bottom: 10px; } .bloco .topo h2 { margin: 0; } .erro { color: var(--err-text); }
 @media (max-width: 760px) {
   .apar { grid-template-columns: minmax(0, 1fr); gap: 0; } .apar .ap { display: block; padding: 12px 0; border-top: 1px solid var(--linha); } .meds { grid-template-columns: minmax(0, 1fr); padding: 18px; gap: 20px; }
   .serv { grid-template-columns: 16px minmax(0, 1fr); gap: 2px 10px; padding: 12px 0; } .serv .luz { grid-column: 2; font-size: 15px; }
@@ -404,7 +406,7 @@ function ouve() {
   };
 }
 /* não refaz a página embaixo de quem está escrevendo ou ouvindo o trecho */
-function ocupado() { return ed || som || certeza || aMao || achar || volta || $('#porta').open || /INPUT|TEXTAREA/.test(document.activeElement.tagName); }
+function ocupado() { return ed || copiando || voltando || som || certeza || aMao || achar || volta || $('#porta').open || /INPUT|TEXTAREA/.test(document.activeElement.tagName); }
 function posicaoDe(id) {
   var p = vivo.pos; if (!p || !vivo.musica || +p.musica_id !== id || +vivo.musica.id !== id) return null;
   return p.posicao + (p.enviada_em - p.medida_em + (performance.now() - p.chegou) / 1000) * p.velocidade + p.ajuste;
@@ -530,6 +532,7 @@ function problemas() {
   servicos().concat(S.sites).forEach(function (s) { var e = estado(s); if (e[0] === 'meio' || e[0] === 'ruim') l.push([e[0], SERVICOS[s.nome][0] + (e[0] === 'meio' ? ' em pausa' : ' falhou')]); });
   if (pcDoGemini()[0] === 'meio') l.push(['meio', 'PC do Gemini desligado']);
   m.forEach(function (x) { if (x.c) l.push([x.c, x.curto]); });
+  var b = malDoBackup(); if (b) l.push([b[0], b[1]]);
   return l;
 }
 function saudeResumo() {
@@ -549,14 +552,59 @@ function medidas() {
   return l;
 }
 function quando(t) { var d = dataDe(t), n = new Date(), mesmo = d.toDateString() === n.toDateString(); return (mesmo ? 'hoje' : 'em ' + d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })) + ', às ' + hora(t); }
+/* ----- backup ----- */
+var copiando = false, voltando = null, restaura = null;      /* restaura: nome da cópia com a confirmação aberta */
+var TIPO = { auto: 'Automático', manual: 'Feito por você', antes: 'De antes de restaurar' };
+function copias(tipo) { return S && S.backup ? S.backup.copias.filter(function (c) { return tipo ? c.tipo === tipo : c.tipo !== 'sons'; }) : []; }
+/* [classe da luz, aviso curto, explicação] ou null */
+function malDoBackup() {
+  var b = S.backup; if (!b) return null;
+  var l = copias(), velho = Date.now() / 1000 - 3 * 86400;
+  if (b.erro) return ['ruim', 'O backup falhou', 'O último backup falhou. O sistema tenta de novo de hora em hora. Veja se há espaço no disco.'];
+  if (!l.length) return S.ligado_ha > 900 ? ['ruim', 'Nenhum backup feito', ''] : null;       /* o primeiro sai logo depois de ligar */
+  if (l[0].em < velho) return ['ruim', 'Backup atrasado', 'O último backup tem mais de 3 dias.'];
+  var la = l.filter(function (c) { return c.em_dois; })[0];
+  if (b.outra_pasta && b.erro_outra && (!la || la.em < velho)) return ['meio', 'Backup em um lugar só', 'As cópias não estão chegando ao segundo lugar. Assim que ele voltar, elas seguem sozinhas.'];
+  return null;
+}
+function maiuscula(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+function backup() {
+  if (!S.backup) return '';
+  var l = copias(), sons = copias('sons')[0], mal = malDoBackup(), livre = D.liberado;
+  return '<section class="bloco"><div class="topo"><h2>Backup</h2>' + (livre ? '<button class="botao" data-ac="fazBackup"' + (copiando ? ' disabled' : '') + '>' + (copiando ? 'Fazendo backup…' : 'Fazer backup agora') + '</button>' : '<button class="botao" data-ac="entra">Entrar para alterar</button>') + '</div>' +
+    (mal && mal[2] ? '<p class="recado' + (mal[0] === 'ruim' ? ' erro' : '') + '">' + mal[2] + '</p>' : '') +
+    '<p class="recado">Automático, todo dia às 04:00. Leva os nomes, as letras, as traduções, as curiosidades, as capas e o histórico. ' + (S.backup.outra_pasta ? 'Fica neste aparelho e em um segundo lugar.' : 'Por enquanto fica só neste aparelho: se o disco dele estragar, o backup vai junto.') + '</p>' +
+    (l.length ? '<div class="linhas">' + l.map(function (c) {
+      return '<div class="copia"><span><b>' + maiuscula(quando(c.em)) + '</b><small>' + TIPO[c.tipo] + ', ' + bytes(c.tamanho) + (S.backup.outra_pasta ? c.em_dois ? ', nos dois lugares' : ', só aqui' : '') + '</small></span>' +
+        (livre ? '<span class="acoes"><a class="botao" href="/painel/api/backup/' + c.nome + '" download aria-label="Baixar o backup de ' + quando(c.em) + '">Baixar</a><button class="botao" data-ac="pedeVolta" data-n="' + c.nome + '" aria-label="Restaurar o backup de ' + quando(c.em) + '">Restaurar</button></span>' : '') + '</div>' + (livre && restaura === c.nome ? cartaoVolta(c) : '');
+    }).join('') + '</div>' : nada('Nenhum backup ainda.', 'O primeiro sai sozinho poucos minutos depois de ligar.')) +
+    (sons ? '<p class="fraco guardado">O som aprendido das músicas é guardado à parte, uma vez por semana. Última vez: ' + quando(sons.em) + ', com ' + bytes(sons.tamanho) + '.</p>' : '') + '</section>';
+}
+function cartaoVolta(c) {
+  return '<div class="certeza" role="group" aria-label="Confirmar restauração"><p><strong>Voltar tudo para ' + quando(c.em) + '?</strong></p><p>O que mudou depois disso sai da biblioteca: músicas novas, letras corrigidas e nomes que você deu. Antes, o sistema guarda um backup de agora, para você poder voltar.</p><p>O servidor para por alguns segundos, e você entra com a senha de novo.</p><div class="acoes"><button class="botao perigo" data-ac="fazVolta">Restaurar</button><button class="botao" data-ac="naoVolta">Cancelar</button></div></div>';
+}
+/* o servidor desliga, troca os arquivos e liga de novo: espera ele voltar e diz como foi */
+function esperaVoltar(nome, desde) {
+  setTimeout(function () {
+    olhaSaude().then(function () {
+      var passou = (Date.now() - desde) / 1000, r = S && S.backup && S.backup.restaurada;
+      if (r && r.nome === nome && S.ligado_ha <= passou) {
+        return carrega().then(function () { voltando = null; desenha(true); avisa(r.erro ? 'Não consegui restaurar. Ficou tudo como estava.' : 'Backup restaurado.'); });
+      }
+      if (passou > 180) { voltando = null; desenha(true); avisa('O servidor está demorando para voltar. Confira se ele está ligado.'); return; }
+      esperaVoltar(nome, desde);
+    }).catch(function () { esperaVoltar(nome, desde); });
+  }, 1000);
+}
 function saude() {
+  if (voltando) return '<h1>Saúde e backup</h1>' + nada('Restaurando o backup…', 'O servidor desliga e liga de novo sozinho. Espere nesta página.');
   if (!S) return '<h1>Saúde</h1>' + nada('O servidor não respondeu.', 'Confira se ele está ligado. Esta página tenta de novo sozinha.');
   function ap(nome, e, nota) { return '<div class="ap"><b>' + nome + '</b><span class="luz ' + e[0] + '">' + e[1] + '</span><small>' + nota + '</small></div>'; }
   function med(m) { return '<div class="med ' + m.c + '"><span class="fraco">' + m.nome + '</span><b>' + m.valor + '</b><div class="medida"><i style="width:' + Math.max(1, Math.min(100, m.parte)) + '%"></i></div><small>' + m.nota + '</small></div>'; }
   function linha(nome, serve, sem, e, n) { return '<div class="serv"><span class="num ordem">' + (n || '') + '</span><div class="nomeS"><b>' + nome + '</b><small>' + (e[0] === 'meio' || e[0] === 'ruim' ? sem : serve) + '</small></div><span class="luz ' + e[0] + '">' + e[1] + '</span></div>'; }
   function serv(s, i) { var x = SERVICOS[s.nome]; return linha(x[0], x[1], x[2], estado(s), i); }
   var a = S.ajudante || { sem_traducao: 0, sem_curiosidades: 0 }, m = medidas(), daCota = m.filter(function (x) { return x.cota; });
-  return '<h1>Saúde</h1><section class="bloco"><h2>Aparelhos</h2><div class="apar">' +
+  return '<h1>Saúde e backup</h1><section class="bloco"><h2>Aparelhos</h2><div class="apar">' +
     ap(!S.microfone ? 'Quem ouve' : S.som_vem_de === 'celular' ? 'Celular' : 'Microfone do computador', quemOuve(), S.microfone ? 'É ele que escuta a sala' : 'Abra o app no celular.') +
     ap('Servidor', ['', 'Ligado há ' + duracao(S.ligado_ha)], plural(S.musicas, 'música', 'músicas') + (S.aparelho ? ' e ' + bytes(S.aparelho.biblioteca) + ' guardados' : '')) +
     ap('PC do Gemini', pcDoGemini(), 'Traduz e procura curiosidades') + '</div>' +
@@ -564,7 +612,7 @@ function saude() {
     '<section class="bloco"><h2>Cota do Gemini</h2>' + (daCota.length ? '<div class="meds">' + daCota.map(med).join('') + '</div>' : nada('Ainda não sei.', 'O número chega quando o PC do Gemini está ligado.')) + '</section>' +
     '<section class="bloco"><h2>Quem reconhece a música</h2><p class="recado">Consultados nesta ordem, até um acertar.</p><div class="linhas">' + servicos().map(function (s, i) { return serv(s, i + 1); }).join('') + '</div></section>' +
     '<section class="bloco"><h2>Quem completa o resto</h2><div class="linhas">' + S.sites.map(function (s) { return serv(s); }).join('') +
-    linha('Tradução', 'Gemini, pelo agy do PC', 'As músicas esperam na fila da tradução.', doGemini(a.sem_traducao)) + linha('Curiosidades', 'Gemini, com a página da fonte conferida', 'Curiosidades novas chegam depois.', doGemini(a.sem_curiosidades)) + '</div></section>';
+    linha('Tradução', 'Gemini, pelo agy do PC', 'As músicas esperam na fila da tradução.', doGemini(a.sem_traducao)) + linha('Curiosidades', 'Gemini, com a página da fonte conferida', 'Curiosidades novas chegam depois.', doGemini(a.sem_curiosidades)) + '</div></section>' + backup();
 }
 setInterval(function () { if (D && location.hash === '#/saude' && !document.hidden) olhaSaude().then(function () { if (location.hash === '#/saude' && !ocupado()) desenha(); }); }, 5000);
 
@@ -781,6 +829,16 @@ var ACOES = {
   fechaPorta: function () { $('#porta').close(); },
   trava: function () { api('POST', '/sair').then(function () { D.liberado = false; ed = null; desenha(); }, function (e) { avisa(e.message); }); },
   desfaz: function () { if (!desfaz) return; var n = desfaz; $('#recado').classList.remove('on'); api('POST', '/desfazer/' + n).then(carrega).then(function () { ed = null; relato = ''; avisa('Desfeito.'); desenha(); }).catch(function (e) { avisa(e.message); }); },
+  fazBackup: function () {
+    copiando = true; desenha();
+    api('POST', '/backup').then(function () { return olhaSaude(); }).then(function () { return 'Backup feito.'; }, function (e) { return e.message; }).then(function (t) { copiando = false; desenha(); avisa(t); });
+  },
+  pedeVolta: function (b) { restaura = b.dataset.n; desenha(); $('[data-ac=naoVolta]').focus(); },
+  naoVolta: function () { restaura = null; desenha(); },
+  fazVolta: function () {
+    var nome = restaura; restaura = null; voltando = nome; desenha(true);
+    api('POST', '/backup/' + nome + '/restaurar').then(function () { esperaVoltar(nome, Date.now()); }, function (e) { voltando = null; desenha(); avisa(e.message); });
+  },
   querApagar: function () { certeza = true; desenha(); $('[data-ac=naoApaga]').focus(); },
   naoApaga: function () { certeza = false; desenha(); },
   apaga: function () { var id = location.hash.split('/')[2]; altera('DELETE', '/musica/' + id, undefined, '“' + musicaDe(id).titulo + '” apagada.', '#/discos'); },

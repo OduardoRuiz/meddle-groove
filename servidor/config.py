@@ -10,6 +10,7 @@ PADRAO = {
     "biblioteca": {"combinacoes": 5},
     "letra": {"whisper": "", "modelo": "", "agy": ""},
     "ajudante": {"servidor": "", "chave": "", "contato": ""},
+    "backup": {"outra_pasta": ""},
     "reconhecimento": {"ordem": ["biblioteca", "shazam", "letra"]},
 }
 
