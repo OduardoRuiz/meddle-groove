@@ -7,6 +7,7 @@ Duas regras que o resto do servidor pode supor:
   pode não existir aqui: musica_da_impressao() devolve None. Ids nunca são reaproveitados (AUTOINCREMENT).
 
 Horas em segundos desde 1970 (UTC). Usar uma conexão por linha de execução."""
+import json
 import os
 import re
 import sqlite3
@@ -66,6 +67,9 @@ CREATE INDEX sem_nome_impressao ON sem_nome (impressao_id);
 ALTER TABLE musica ADD COLUMN portugues INTEGER;  -- 1: a letra não precisa de tradução
 """, """
 CREATE INDEX verso_sem_traducao ON verso (musica_id) WHERE traducao IS NULL;  -- a fila da tradução olha isto o tempo todo
+""", """
+ALTER TABLE musica ADD COLUMN curiosidades TEXT;     -- em JSON: lista de texto, fonte, link e prova. Já conferidas (servidor/curioso.py)
+ALTER TABLE musica ADD COLUMN curiosidades_em REAL;  -- quando foram procuradas, mesmo sem achar nada
 """]
 SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
 CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)
@@ -144,12 +148,23 @@ class Banco:
                 (titulo, artista, origem, musica_id, origem)).rowcount == 1
 
     def corrigir_nome(self, musica_id, titulo, artista, disco, ano):
-        """O dono corrige tudo de uma vez. A letra e a capa que faltavam voltam a ser procuradas, agora pelo nome certo."""
+        """O dono corrige tudo de uma vez. A letra e a capa que faltavam voltam a ser procuradas, agora pelo nome certo.
+        As curiosidades eram do nome antigo: saem, e são procuradas de novo."""
         if not titulo.strip() or not artista.strip():
             raise ValueError("música precisa de título e artista")
         with self.c:
-            self.c.execute("UPDATE musica SET titulo = ?, artista = ?, disco = ?, ano = ?, nome_origem = 'dono', letra_buscada_em = NULL WHERE id = ?",
-                           (titulo.strip(), artista.strip(), disco, ano, musica_id))
+            self.c.execute("UPDATE musica SET titulo = ?, artista = ?, disco = ?, ano = ?, nome_origem = 'dono', letra_buscada_em = NULL, "
+                           "curiosidades = NULL, curiosidades_em = NULL WHERE id = ?", (titulo.strip(), artista.strip(), disco, ano, musica_id))
+
+    # --- curiosidades ---
+    def salvar_curiosidades(self, musica_id, lista):
+        with self.c:
+            self.c.execute("UPDATE musica SET curiosidades = ?, curiosidades_em = ? WHERE id = ?",
+                           (json.dumps(lista, ensure_ascii=False) if lista else None, time.time(), musica_id))
+
+    def sem_curiosidades(self, procuradas_antes_de):
+        """As que nunca foram procuradas, e as que não deram nada há muito tempo."""
+        return self.c.execute("SELECT * FROM musica WHERE curiosidades IS NULL AND coalesce(curiosidades_em, 0) < ? ORDER BY id", (procuradas_antes_de,)).fetchall()
 
     # --- apagar e desfazer ---
     # Uma foto são as linhas como estavam: [(tabela, linhas)], na ordem em que podem voltar. Os ids voltam os mesmos.
@@ -412,7 +427,8 @@ class Banco:
                 "original": v["original"], "traducao": None if rascunho else v["traducao"]} for v in self.versos(musica_id)]}
         return {"tipo": "musica", "id": str(m["id"]), "titulo": m["titulo"], "artista": m["artista"], "disco": f["nome"] if f else m["disco"],
                 "ano": m["ano"] or (f and f["ano"]), "faixa": f and f["numero"], "duracao": m["duracao"],
-                "capa": capa and f"/capas/{capa}", "letra": letra, "curiosidades": []}
+                "capa": capa and f"/capas/{capa}", "letra": letra,
+                "curiosidades": [{k: c[k] for k in ("texto", "fonte", "link")} for c in json.loads(m["curiosidades"] or "[]")]}
 
     # --- backup ---
     def backup(self, destino):

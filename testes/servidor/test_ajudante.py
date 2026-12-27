@@ -10,12 +10,12 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from servidor import assinatura, tradutor
+from servidor import assinatura, curioso, fila
 from servidor.ajudante import Ajudante, Registro
 from servidor.banco import Banco
 from servidor.canal import Canal
 from servidor.servicos import Servicos
-from servidor.tradutor import Fila
+from servidor.fila import CURIOSIDADES, TRADUCAO, Fila
 from servidor.web import criar
 
 INGLES = [{"original": o, "inicio": i * 4.0, "fim": i * 4.0 + 4} for i, o in enumerate(["The harbour is asleep", "And I'm the only light", "The harbour is asleep"])]
@@ -37,7 +37,7 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
         self.pedidos, self.estraga = [], lambda versos: versos
         self.ajudante = Ajudante(str(self.site.make_url("")), self.chave, self.agy, Registro(self.pasta / "registro"), pausa=0.02)
 
-    async def agy(self, texto):
+    async def agy(self, texto, esquema):
         self.pedidos.append(texto)
         await asyncio.sleep(0.01)
         versos = self.estraga([{"id": c, "pt": f"{o} em português {n}"} for n, (c, o) in enumerate(CODIGO.findall(texto))])
@@ -73,7 +73,7 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
         a, _, c = self.traducoes(m)
         self.assertEqual(a, c)                            # verso repetido, mesma tradução
         self.assertEqual([v["traducao"] for v in self.canal.musica["letra"]["versos"]], self.traducoes(m))
-        self.assertEqual((len(self.pedidos), self.fila.saude()["na_fila"]), (1, 0))
+        self.assertEqual((len(self.pedidos), self.fila.saude()["sem_traducao"]), (1, 0))
 
     async def test_so_vai_o_que_precisa(self):
         self.musica("Rascunho", situacao="rascunho")
@@ -117,19 +117,19 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
         async with aiohttp.ClientSession() as s:
             self.assertEqual((await self.ajudante._falar(s, "GET", "/ajudante/pedido"))["musica"], m)      # levou e nunca respondeu
         self.assertIsNone(self.fila._proxima())
-        self.hora += tradutor.COM_ELE
-        self.assertEqual(self.fila._proxima()[0]["id"], m)
+        self.hora += fila.COM_ELE
+        self.assertEqual(self.fila._proxima()[1]["id"], m)
 
     async def test_a_que_toca_vai_primeiro(self):
         a, b, c = (self.musica(n) for n in "ABC")
-        self.assertEqual(self.fila._proxima()[0]["id"], c)
+        self.assertEqual(self.fila._proxima()[1]["id"], c)
         self.canal.tocar(self.banco.mensagem_musica(a), 1.0, 0.0)
-        self.assertEqual(self.fila._proxima()[0]["id"], a)
+        self.assertEqual(self.fila._proxima()[1]["id"], a)
 
     async def test_sem_a_chave_nada_entra(self):
         m = self.musica("Tideline")
         cod, vez, caminho = list(self.banco.codigos(m))[0], "a" * 32, "/ajudante/resposta"
-        corpo = json.dumps({"musica": m, "traducoes": {cod: "x"}}).encode()
+        corpo = json.dumps({"musica": m, "servico": TRADUCAO, "traducoes": {cod: "x"}}).encode()
         certa = assinatura.da_pergunta(self.chave, "POST", caminho, vez, corpo)
         async with aiohttp.ClientSession() as s:
             async def manda(dados=corpo, **c):
@@ -142,7 +142,8 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.traducoes(m), [None] * 3)
             self.assertEqual(await manda(Vez=vez, Assinatura=certa), 200)
             self.assertEqual(await manda(Vez=vez, Assinatura=certa), 403)                                  # copiada e mandada de novo
-            for lixo in ([], {"musica": m, "traducoes": 3}, {"musica": "x"}):
+            for lixo in ([], {"musica": m, "servico": TRADUCAO, "traducoes": 3}, {"musica": "x"}, {"musica": m, "servico": "outro"},
+                         {"musica": m, "servico": CURIOSIDADES, "nomes": {}, "curiosidades": [3]}):
                 c = json.dumps(lixo).encode()
                 v = assinatura.secrets.token_hex(16)
                 self.assertEqual(await manda(c, Vez=v, Assinatura=assinatura.da_pergunta(self.chave, "POST", caminho, v, c)), 400)
@@ -192,8 +193,8 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
         m = self.musica("Tideline")
         solta = asyncio.Event()
 
-        async def agy(texto):
-            r = await TesteAjudante.agy(self, texto)
+        async def agy(texto, esquema):
+            r = await TesteAjudante.agy(self, texto, esquema)
             await solta.wait()
             return r
         self.ajudante.rodar = agy
@@ -211,3 +212,106 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
         await self.ate(lambda: self.ajudante._ligado is False)
         self.ajudante.servidor = certo
         await self.ate(lambda: all(self.traducoes(m)))
+
+    # --- curiosidades ---
+    PAGINA = "\n".join(["Tideline is the closing track of Harbour, the second album by the band Banda.",
+                        "The singer wrote it on a ferry during a storm, using the back of a ticket as paper.", "Reviews were kind and the tour was long, said the drummer years later."])
+
+    def preparar_curiosidades(self, escritas, valem=(1,), paginas=None):
+        self.hora = fila.NADA * 2.0
+        self.abertos = []
+
+        async def abrir(links):
+            self.abertos += links
+            return [("https://revista.exemplo/tideline", self.PAGINA)] if paginas is None else paginas
+
+        async def agy(texto, esquema):
+            self.pedidos.append(texto)
+            if esquema is None:
+                return json.dumps({"status": "SUCCESS", "response": "1. [Revista](https://busca.exemplo/abc==)\nhttps://busca.exemplo/def."})
+            campo = {"curiosidades": escritas} if "curiosidades" in json.loads(esquema)["properties"] else {"valem": list(valem)}
+            return json.dumps({"status": "SUCCESS", "structured_output": campo})
+        self.ajudante.rodar, self.ajudante.abrir = agy, abrir
+
+    def procurada(self, m):
+        return lambda: self.banco.musica(m)["curiosidades_em"]
+
+    async def test_curiosidade_com_fonte_chega_na_tela(self):
+        boa = {"texto": "O cantor escreveu a música numa balsa, no meio de uma tempestade.", "pagina": 1, "prova": "The singer wrote it on a ferry during a storm"}
+        self.preparar_curiosidades([boa, boa | {"prova": "The singer wrote it on a train in the summer"}, boa | {"pagina": 7}], valem=(1, 2, 3))
+        m = self.musica("Tideline", [], "sem_letra")
+        self.canal.tocar(self.banco.mensagem_musica(m), 1.0, 0.0)
+        await self.ligar()
+        await self.ate(self.procurada(m))
+        self.assertEqual(self.abertos, ["https://busca.exemplo/abc==", "https://busca.exemplo/def"])
+        self.assertEqual(self.canal.musica["curiosidades"], [{"texto": boa["texto"], "fonte": "revista.exemplo", "link": "https://revista.exemplo/tideline"}])
+        self.assertIn("ferry", json.loads(self.banco.musica(m)["curiosidades"])[0]["prova"])
+        self.assertEqual((len(self.pedidos), (self.pasta / "registro").exists()), (3, True))
+
+    async def test_curiosidade_que_diz_mais_do_que_a_prova(self):
+        self.preparar_curiosidades([{"texto": "O cantor ganhou um prêmio por esta música.", "pagina": 1, "prova": "The singer wrote it on a ferry during a storm"}], valem=())
+        m = self.musica("Tideline", [], "sem_letra")
+        await self.ligar()
+        await self.ate(self.procurada(m))
+        self.assertIsNone(self.banco.musica(m)["curiosidades"])
+        n = len(self.pedidos)
+        await asyncio.sleep(0.1)
+        self.assertEqual(len(self.pedidos), n)                       # não achou: só procura de novo no mês que vem
+        self.assertEqual(self.banco.sem_curiosidades(self.banco.musica(m)["curiosidades_em"] + 1)[0]["id"], m)
+
+    async def test_banda_de_mesmo_nome_nao_serve(self):
+        self.preparar_curiosidades([], paginas=[("https://x.exemplo/a", "Banda is a folk duo from Oslo known for a song called Winter Light.")])
+        m = self.musica("Tideline", [], "sem_letra")
+        await self.ligar()
+        await self.ate(self.procurada(m))
+        self.assertEqual(len(self.pedidos), 1)                       # nem chegou a escrever
+
+    async def test_nome_corrigido_no_meio_da_busca(self):
+        self.preparar_curiosidades([{"texto": "O cantor escreveu a música numa balsa.", "pagina": 1, "prova": "The singer wrote it on a ferry during a storm"}])
+        m = self.musica("Tideline", [], "sem_letra")
+        d = {"musica": m, "servico": CURIOSIDADES, "nomes": fila._nomes(self.banco.musica(m)), "curiosidades": [dict(texto="x" * 30, fonte="a", link="https://a.b/c", prova="p")]}
+        self.banco.corrigir_nome(m, "Outra", "Banda", None, None)
+        self.assertEqual(self.fila._achou(m, d), (0, ""))
+        self.assertIsNone(self.banco.musica(m)["curiosidades_em"])
+        d["nomes"] = fila._nomes(self.banco.musica(m))
+        self.assertEqual(self.fila._achou(m, d)[0], 1)
+        self.banco.corrigir_nome(m, "Mais uma", "Banda", None, None)
+        self.assertEqual(self.banco.mensagem_musica(m)["curiosidades"], [])
+
+    async def test_traducao_nunca_espera_curiosidade(self):
+        self.hora = fila.NADA * 2.0
+        a, b = self.musica("A"), self.musica("B", [], "sem_letra")
+        self.assertEqual([x[:1] + (x[1]["id"],) for x in (self.fila._proxima(), self.fila._proxima(True))], [(TRADUCAO, a)] * 2)
+        self.fila._fora[TRADUCAO, a] = self.hora + 9
+        self.assertEqual((self.fila._proxima()[0], self.fila._proxima()[1]["id"], self.fila._proxima(True)), (CURIOSIDADES, b, None))
+
+
+class TestePaginas(unittest.IsolatedAsyncioTestCase):
+    async def test_link_nao_entra_na_rede_de_casa(self):
+        for u in ("http://127.0.0.1:8770/painel", "http://192.0.2.1/a", "http://[::1]/a", "file:///c:/x", "http://roteador/a", "https://a.exemplo:8443/a", "https://u:s@a.exemplo/a"):
+            self.assertFalse(curioso._serve(u), u)
+        self.assertTrue(curioso._serve("https://revista.exemplo/a"))
+        self.assertEqual(await curioso.abrir_todas(["http://localhost.localdomain/a", "http://localtest.me/a"]), [])
+        with self.assertRaises(OSError):
+            await curioso._SoInternet().resolve("localhost", 80)
+
+    async def test_wikipedia_so_com_contato(self):
+        with self.assertRaisesRegex(OSError, "contato"):
+            await curioso.abrir(None, "https://en.wikipedia.org/wiki/Tideline")
+
+    def test_texto_da_pagina(self):
+        html = """<html><head><style>p{}</style><script>var a = "isto é programa e não pode aparecer na leitura";</script></head><body><nav><a>um menu comprido que
+            não interessa a ninguém nesta página</a></nav><p>The singer wrote <b>it</b> on a ferry[12] during a &quot;storm&quot; in 1998.</p><p>curto</p></body></html>"""
+        self.assertEqual(curioso.texto_da_pagina(html), 'The singer wrote it on a ferry during a "storm" in 1998.')
+
+    def test_comparacao_ignora_acento_aspas_e_caixa(self):
+        self.assertIn(curioso.palavras("it’s “Cabeçalho”"), curioso.palavras("Yes, it's CABECALHO!"))
+        m = {"titulo": "Freak", "artista": "Silverchair", "disco": "Freak Show", "ano": 1997}
+        self.assertFalse(curioso.fala_dela("Silverchair is a band. Freaky things happen.", m))
+        self.assertTrue(curioso.fala_dela("SILVERCHAIR released ‘Freak’ in 1997.", m))
+
+    def test_material_longo_cabe_e_guarda_o_que_importa(self):
+        texto = "\n".join(["Uma linha qualquer sem nada de interessante para nós aqui."] * 900 + ["Silverchair wrote Freak in a garage, their parents say today."] + ["Mais uma linha qualquer."] * 900)
+        saida = curioso.o_que_interessa(texto, {"titulo": "Freak", "artista": "Silverchair", "disco": None})
+        self.assertIn("garage", saida)
+        self.assertLessEqual(len(saida), curioso.POR_PAGINA)

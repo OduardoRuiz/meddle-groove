@@ -48,7 +48,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
             "corte": round(escuta.volume_minimo) if escuta else None,
             "som_vem_de": escuta.ouvido.fonte if escuta and canal.estado["microfone"] else None,
             "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "sem_nome": {"procurando": conta.get("procurando", 0), "esperando_o_dono": conta.get("do_dono", 0)}, "servicos": lista,
-            "tradutor": fila.saude() if fila else None})
+            "ajudante": fila.saude() if fila else None})
 
     async def ouvir(pedido):
         """O botão da tela do celular. Não pede senha: só faz o servidor perguntar de novo."""
@@ -77,7 +77,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
     if celular:
         app.add_routes([web.post("/som", celular.receber)])
     if fila:
-        app.add_routes([web.get("/ajudante/pedido", fila.entregar), web.post("/ajudante/resposta", fila.receber)])
+        app.add_routes(fila.rotas())
     if painel:
         app.add_routes([web.get("/painel", pagina_do_painel), *painel.rotas()])
         ao_fechar = (painel.fechar, *ao_fechar)

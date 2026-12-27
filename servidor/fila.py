@@ -1,0 +1,117 @@
+"""O que este servidor pede ao PC que tem o agy: traduções e curiosidades. O PC se liga aqui e espera (servidor/ajudante.py); assim que
+entra música nova, o pedido sai por essa ligação. Com o PC desligado, tudo espera. O que falta fazer está no banco, então religar não perde nada."""
+import asyncio
+import json
+import logging
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+from . import assinatura, tradutor
+from .versos import codigo
+
+log = logging.getLogger(__name__)
+TRADUCAO, CURIOSIDADES = "tradução", "curiosidades"
+ESPERA = 25          # segundos que a ligação do ajudante fica aberta quando não há nada para fazer
+COM_ELE = 400        # segundos para o ajudante responder. Depois disso, a música volta para a fila
+TENTAR_DE_NOVO = (60, 600, 3600, 6 * 3600, 24 * 3600)     # segundos, a cada falha da mesma música
+TAMANHO = 500        # letras, no máximo, por verso traduzido
+NADA = 30 * 24 * 3600     # não achou curiosidade nenhuma: procura de novo depois de um mês
+
+
+def _nomes(m):
+    return {k: m[k] for k in ("titulo", "artista", "disco", "ano")}
+
+
+class Fila:
+    def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0):
+        self.banco, self.canal, self.relogio, self.olhar = banco, canal, relogio, olhar
+        self._fora = {}            # {(serviço, música): hora em que pode sair de novo}: já está com um ajudante, ou falhou há pouco
+        self._falhas, self._visto = {}, 0.0
+        self._porteiro = assinatura.Porteiro(assinatura.criar_ou_ler(Path(pasta) / "chave-do-ajudante.txt"))
+
+    def rotas(self):
+        return [web.get("/ajudante/traducao", self.entregar), web.get("/ajudante/pedido", self.entregar), web.post("/ajudante/resposta", self.receber)]
+
+    def saude(self):
+        return {"ligado": self.relogio() - self._visto < ESPERA * 2, "sem_traducao": len(tradutor.faltam(self.banco)), "sem_curiosidades": len(self._sem_curiosidades())}
+
+    # --- a conversa ---
+    async def _porta(self, pedido):
+        if not self._porteiro.deixa(pedido.method, pedido.path, pedido.headers, await pedido.read()):
+            log.warning("recusei em %s quem não tem a chave do ajudante: %s", pedido.path, pedido.remote)
+            raise web.HTTPForbidden()
+        self._visto = self.relogio()
+
+    def _responder(self, pedido, dados=None):
+        corpo, situacao = (json.dumps(dados).encode(), 200) if dados is not None else (b"", 204)
+        assinada = assinatura.da_resposta(self._porteiro.chave, pedido.path, pedido.headers[assinatura.VEZ], situacao, corpo)
+        return web.Response(status=situacao, body=corpo, content_type="application/json", headers={assinatura.ASSINATURA: assinada})
+
+    async def entregar(self, pedido):
+        """Em /ajudante/traducao só sai tradução: assim, muita curiosidade para procurar nunca segura a letra da música que toca."""
+        await self._porta(pedido)
+        fim = time.monotonic() + ESPERA
+        while time.monotonic() < fim and pedido.transport and not pedido.transport.is_closing():    # quem desistiu não leva a música
+            if achou := self._proxima(pedido.path.endswith("/traducao")):
+                servico, m, versos = achou
+                self._fora[servico, m["id"]] = self.relogio() + COM_ELE
+                return self._responder(pedido, {"servico": servico, "musica": m["id"], "nomes": _nomes(m)} | ({"versos": tradutor.versos_do_pedido(m, versos)} if versos else {}))
+            await asyncio.sleep(self.olhar)
+        return self._responder(pedido)
+
+    async def receber(self, pedido):
+        await self._porta(pedido)
+        try:
+            d = await pedido.json()
+            id_, servico = int(d["musica"]), d["servico"]
+            if "erro" in d:
+                falta = str(d["erro"])[:200]
+                salvos = 0
+            else:
+                salvos, falta = {TRADUCAO: self._traduziu, CURIOSIDADES: self._achou}[servico](id_, d)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest() from None
+        if salvos:
+            self.canal.atualizar_musica(self.banco.mensagem_musica(id_))
+            log.info("%s: música %s, %d", servico, id_, salvos)
+        if falta:
+            n = self._falhas[servico, id_] = self._falhas.get((servico, id_), 0) + 1
+            self._fora[servico, id_] = self.relogio() + TENTAR_DE_NOVO[min(n, len(TENTAR_DE_NOVO)) - 1]
+            log.warning("%s: música %s não veio inteira (%s). Tento de novo mais tarde", servico, id_, falta)
+        else:
+            self._falhas.pop((servico, id_), None)
+            self._fora.pop((servico, id_), None)
+        return self._responder(pedido, {"salvos": salvos})
+
+    # --- o que falta ---
+    def _sem_curiosidades(self):
+        return self.banco.sem_curiosidades(self.relogio() - NADA)
+
+    def _proxima(self, so_traducao=False):
+        """Primeiro a que está tocando, depois a mais nova. Na mesma música, a tradução vai antes."""
+        agora, na_tela = self.relogio(), self.canal.musica and int(self.canal.musica["id"])
+        tudo = [(TRADUCAO, m, versos) for m, versos in tradutor.faltam(self.banco)] + ([] if so_traducao else [(CURIOSIDADES, m, None) for m in self._sem_curiosidades()])
+        return max((x for x in tudo if self._fora.get((x[0], x[1]["id"]), 0) <= agora),
+                   key=lambda x: (x[1]["id"] == na_tela, x[0] == TRADUCAO, x[1]["id"]), default=None)
+
+    # --- o que voltou: (quantos entraram, o que faltou) ---
+    def _traduziu(self, id_, d):
+        traducoes = {str(c).strip().upper(): str(t).strip()[:TAMANHO] for c, t in d["traducoes"].items()}
+        codigos = {codigo(id_, v["numero"], v["original"]): v["original"] for v in self.banco.versos(id_) if not v["traducao"]}
+        novas, iguais = {}, {}
+        for cod, original in codigos.items():       # verso repetido, mesma tradução
+            if traducoes.get(cod):
+                novas[cod] = iguais.setdefault(original, traducoes[cod])
+        salvos = self.banco.salvar_traducoes(novas, "auto")["salvos"] if novas else 0
+        return salvos, f"{salvos} versos" if any(m["id"] == id_ for m, _ in tradutor.faltam(self.banco)) else ""
+
+    def _achou(self, id_, d):
+        boas = [{"texto": str(c["texto"])[:240], "fonte": str(c["fonte"])[:60], "link": str(c["link"])[:500], "prova": str(c["prova"])[:400]}
+                for c in d["curiosidades"][:5] if str(c["link"]).startswith(("https://", "http://"))]
+        m = self.banco.musica(id_)
+        if not m or _nomes(m) != d["nomes"]:        # o dono apagou ou corrigiu o nome enquanto a busca corria
+            return 0, ""
+        self.banco.salvar_curiosidades(id_, boas)
+        return len(boas), ""

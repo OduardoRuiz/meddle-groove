@@ -1,9 +1,9 @@
-"""O ajudante de tradução: roda no PC que tem o agy, e não no servidor. python -m servidor.ajudante
+"""O ajudante de traduções e curiosidades: roda no PC que tem o agy, e não no servidor. python -m servidor.ajudante
 
-Ele se liga ao servidor e espera. Quando entra música em outra língua, o servidor manda os versos por essa ligação, o agy traduz aqui e a
-tradução volta. É o PC que chama, então o firewall dele continua fechado. Com o PC desligado, as músicas esperam na fila do servidor.
+Ele se liga ao servidor e espera. Quando entra música nova, o servidor pede por essa ligação, o agy trabalha aqui e o resultado
+volta. É o PC que chama, então o firewall dele continua fechado. Com o PC desligado, as músicas esperam na fila do servidor.
 
-O pedido à IA é montado aqui: do servidor vêm só os versos. Cada chamada ao agy fica escrita por inteiro em dados/registro-agy, um arquivo por mês."""
+O pedido à IA é montado aqui: do servidor vêm só os nomes e os versos. Cada chamada ao agy fica escrita por inteiro em dados/registro-agy, um arquivo por mês."""
 import asyncio
 import itertools
 import json
@@ -15,11 +15,13 @@ from pathlib import Path
 import aiohttp
 
 from . import assinatura, config
+from .curioso import abrir_todas, curiosidades
 from .descobridor import Pesquisa, rodar_programa
-from .tradutor import ESPERA, REGRAS
+from .fila import CURIOSIDADES, ESPERA, TRADUCAO
+from .tradutor import REGRAS
 
 log = logging.getLogger(__name__)
-AO_MESMO_TEMPO = 3
+CAMINHOS = ("/ajudante/traducao", "/ajudante/pedido", "/ajudante/pedido")     # três ao mesmo tempo; a primeira só traduz
 PAUSA, PAUSA_MAXIMA = 15, 1800      # segundos depois de um erro. Dobra a cada erro seguido, para não gastar cota à toa
 ESQUEMA = json.dumps({"type": "object", "properties": {"versos": {"type": "array", "items": {
     "type": "object", "properties": {"id": {"type": "string"}, "pt": {"type": "string"}}, "required": ["id", "pt"]}}}, "required": ["versos"]})
@@ -30,7 +32,7 @@ FALA = ("Responda direto aqui com o resultado final. Não crie plano, arquivo ne
 
 async def traduzir(rodar, versos):
     """Uma música inteira num pedido só. Devolve {código: tradução}."""
-    r = json.loads(await rodar(FALA + REGRAS + "\n\n" + versos))
+    r = json.loads(await rodar(FALA + REGRAS + "\n\n" + versos, ESQUEMA))
     achado = r.get("structured_output")
     if r.get("status") != "SUCCESS" or not isinstance(achado, dict):
         raise OSError(f"o agy não respondeu: {r.get('status')}")
@@ -56,7 +58,7 @@ class Registro:
         with open(self.pasta / time.strftime("%Y-%m.log"), "a", encoding="utf8") as f:
             f.write(texto)
 
-    async def chamar(self, rodar, texto, para_que):
+    async def chamar(self, rodar, texto, esquema, para_que):
         n, comeco = f"{time.strftime('%d%H%M%S')}-{next(self._n)}", time.monotonic()
 
         def linha(o_que):
@@ -64,7 +66,7 @@ class Registro:
         self._escrever(linha(f"FOI | {para_que}") + texto.rstrip() + "\n\n")
         fim, voltou = "PAROU NO MEIO", ""
         try:
-            voltou = await rodar(texto)
+            voltou = await rodar(texto, esquema)
             fim = "VOLTOU"
             return voltou
         except Exception as erro:
@@ -75,14 +77,14 @@ class Registro:
 
 
 class Ajudante:
-    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA):
+    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas):
         self.servidor, self.chave, self.rodar, self.registro, self.pausa = servidor.rstrip("/"), chave, rodar, registro, pausa
-        self._erros, self._ligado = 0, None
+        self.abrir, self._erros, self._ligado = abrir, 0, None
 
     def _situacao(self, ligado, motivo=""):
         if ligado != self._ligado:
             self._ligado = ligado
-            log.info("ligado ao servidor, esperando música nova" if ligado else f"sem ligação com o servidor ({motivo}). Continuo tentando")
+            log.info("ligado ao servidor" if ligado else f"sem ligação com o servidor ({motivo}). Continuo tentando")
 
     async def _falar(self, sessao, metodo, caminho, dados=None, espera=30):
         """A resposta do servidor, já conferida. None se ele não tinha nada."""
@@ -97,36 +99,47 @@ class Ajudante:
             self._situacao(True)
             return json.loads(veio) if veio else None
 
-    async def uma(self, sessao):
+    async def _fazer(self, d):
+        m, servico = d["nomes"], d["servico"]
+
+        async def rodar(texto, esquema):
+            return await self.registro.chamar(self.rodar, texto, esquema, f"{servico} da música {d['musica']}: {m['titulo']}, {m['artista']} | pedida por {self.servidor}")
+        if servico == TRADUCAO:
+            return {"traducoes": await traduzir(rodar, d["versos"])}
+        if servico == CURIOSIDADES:
+            return {"curiosidades": await curiosidades(rodar, m, self.abrir), "nomes": m}
+        raise ValueError(f"não conheço o serviço {servico}")
+
+    async def uma(self, sessao, caminho=CAMINHOS[-1]):
         """Espera um pedido e responde. Devolve se correu bem."""
         try:
-            if not (d := await self._falar(sessao, "GET", "/ajudante/pedido", espera=ESPERA + 15)):
+            if not (d := await self._falar(sessao, "GET", caminho, espera=ESPERA + 15)):
                 return True
+            titulo = d["nomes"]["titulo"]
             try:
-                para_que = f"tradução da música {d['musica']}: {d['titulo']}, {d['artista']} | pedida por {self.servidor}"
-                volta, bem = {"traducoes": await traduzir(lambda texto: self.registro.chamar(self.rodar, texto, para_que), d["versos"])}, True
+                volta, bem = await self._fazer(d), True
             except Exception as erro:
-                log.warning("%s: %r", d["titulo"], erro)
+                log.warning("%s: %r", titulo, erro)
                 volta, bem = {"erro": repr(erro)[:200]}, False
-            salvos = (await self._falar(sessao, "POST", "/ajudante/resposta", {"musica": d["musica"]} | volta))["salvos"]
+            salvos = (await self._falar(sessao, "POST", "/ajudante/resposta", {"musica": d["musica"], "servico": d["servico"]} | volta))["salvos"]
             if bem:
-                log.info("%s: %d versos traduzidos", d["titulo"], salvos)
+                log.info("%s, %s: %d", titulo, d["servico"], salvos)
             return bem
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as erro:
             self._situacao(False, str(erro) or type(erro).__name__)
             return False
 
     async def rodar_sempre(self):
-        async def um(sessao):
+        async def um(sessao, caminho):
             while True:
-                if await self.uma(sessao):
+                if await self.uma(sessao, caminho):
                     self._erros = 0
                 else:
                     self._erros += 1
                     # servidor fora do ar não gasta cota: basta tentar de tempo em tempo
                     await asyncio.sleep(min(self.pausa * 2 ** min(self._erros - 1, 10), PAUSA_MAXIMA) if self._ligado else self.pausa)
         async with aiohttp.ClientSession() as sessao:
-            await asyncio.gather(*(um(sessao) for _ in range(AO_MESMO_TEMPO)))
+            await asyncio.gather(*(um(sessao, c) for c in CAMINHOS))
 
 
 def main():
@@ -139,12 +152,13 @@ def main():
         raise SystemExit(f"falta a chave em {arquivo}. O servidor cria a dele em dados/chave-do-ajudante.txt")
     agy.pasta.mkdir(parents=True, exist_ok=True)     # pasta vazia: o agy lê os arquivos de onde roda
 
-    async def rodar(texto):
+    async def rodar(texto, esquema):
         return await rodar_programa([agy.programa, "-p", texto, "--model", "gemini-4-hydrogen-low", "--mode", "plan", "--output-format", "json",
-                                     "--json-schema", ESQUEMA, "--print-timeout", "60s"], 90, agy.pasta)
+                                     *(["--json-schema", esquema] if esquema else []), "--print-timeout", "60s"], 90, agy.pasta)
     try:
         asyncio.run(Ajudante(c["ajudante"]["servidor"] or f"http://127.0.0.1:{c['servidor']['porta']}", assinatura.ler(arquivo), rodar,
-                             Registro(c["servidor"]["dados"] / "registro-agy")).rodar_sempre())
+                             Registro(c["servidor"]["dados"] / "registro-agy"),
+                             abrir=lambda links: abrir_todas(links, c["ajudante"]["contato"])).rodar_sempre())
     except KeyboardInterrupt:
         pass
 

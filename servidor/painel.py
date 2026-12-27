@@ -223,8 +223,8 @@ class Painel:
 
         def volta():
             with self.banco.c:
-                self.banco.c.execute("UPDATE musica SET titulo = ?, artista = ?, disco = ?, ano = ?, nome_origem = ? WHERE id = ?",
-                                     (m["titulo"], m["artista"], m["disco"], m["ano"], m["nome_origem"], m["id"]))
+                self.banco.c.execute("UPDATE musica SET titulo = ?, artista = ?, disco = ?, ano = ?, nome_origem = ?, curiosidades = ?, curiosidades_em = ? WHERE id = ?",
+                                     (m["titulo"], m["artista"], m["disco"], m["ano"], m["nome_origem"], m["curiosidades"], m["curiosidades_em"], m["id"]))
             self._avisar(m["id"])
         return web.json_response({"desfazer": self._pode_desfazer(volta)})
 

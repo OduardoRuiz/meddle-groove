@@ -1,24 +1,11 @@
 """Tradução por arquivo (STYLE.md, seção 9): o pedido que vai para a IA e a leitura do que ela devolve.
 Só letra confirmada e em outra língua é traduzida. Cada verso volta pelo seu código.
 
-Dois caminhos: o arquivo .md, pelo painel, e a fila automática, que o ajudante do PC esvazia (servidor/ajudante.py)."""
-import asyncio
-import json
-import logging
+Dois caminhos: o arquivo .md, pelo painel, e a fila automática, que o ajudante do PC esvazia (servidor/fila.py e servidor/ajudante.py)."""
 import re
-import time
-from pathlib import Path
 
-from aiohttp import web
-
-from . import assinatura
 from .versos import codigo
 
-log = logging.getLogger(__name__)
-ESPERA = 25          # segundos que o pedido do ajudante fica aberto quando não há nada para traduzir
-COM_ELE = 180        # segundos para o ajudante responder. Depois disso, a música volta para a fila
-TENTAR_DE_NOVO = (60, 600, 3600, 6 * 3600, 24 * 3600)     # segundos, a cada falha da mesma música
-TAMANHO = 500        # letras, no máximo, por verso traduzido
 TITULO = "# Pedido de tradução de letras"
 REGRAS = """- Leia a música inteira antes de começar e mantenha o sentido e o tom dela.
 - Traduza o sentido, não palavra por palavra. Use português falado no Brasil.
@@ -42,7 +29,7 @@ def faltam(banco):
     return saida
 
 
-def _versos_do_pedido(m, versos):
+def versos_do_pedido(m, versos):
     return "\n".join([f"### {m['titulo']}, {m['artista']}", "", *(
         f"contexto | {v['original']} = {v['traducao']}" if v["traducao"] else f"{codigo(m['id'], v['numero'], v['original'])} | {v['original']}" for v in versos), ""])
 
@@ -84,7 +71,7 @@ Copie cada código exatamente como está, inclusive a parte depois do traço. S�
 
 ## Versos para traduzir
 
-""" + "\n".join(_versos_do_pedido(m, versos) for m, versos in musicas)
+""" + "\n".join(versos_do_pedido(m, versos) for m, versos in musicas)
 
 
 def ler_resposta(banco, texto):
@@ -108,74 +95,3 @@ def ler_resposta(banco, texto):
     musicas = {c.split("V")[0] for c in tem}      # o que falta das músicas que não vieram não é erro desta resposta
     faltaram = [dict(codigo=c.split("-")[0], original=o) for c, o in esperados.items() if c not in tem and c.split("V")[0] in musicas]
     return tem, dict(pedido=False, faltaram=faltaram, recusados=recusados, ignoradas=ignoradas)
-
-
-# --- automática: a fila que o ajudante esvazia (servidor/ajudante.py) ---
-class Fila:
-    """O ajudante pede e fica esperando; assim que entra letra nova, a resposta sai por essa ligação."""
-
-    def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0):
-        self.banco, self.canal, self.relogio, self.olhar = banco, canal, relogio, olhar
-        self._fora = {}            # {música: hora em que pode ser entregue de novo}: já está com um ajudante, ou falhou há pouco
-        self._falhas, self._visto = {}, 0.0
-        self._porteiro = assinatura.Porteiro(assinatura.criar_ou_ler(Path(pasta) / "chave-do-ajudante.txt"))
-
-    def saude(self):
-        return {"ligado": self.relogio() - self._visto < ESPERA * 2, "na_fila": len(faltam(self.banco))}
-
-    async def _porta(self, pedido):
-        if not self._porteiro.deixa(pedido.method, pedido.path, pedido.headers, await pedido.read()):
-            log.warning("recusei em %s quem não tem a chave do ajudante: %s", pedido.path, pedido.remote)
-            raise web.HTTPForbidden()
-        self._visto = self.relogio()
-
-    def _responder(self, pedido, dados=None):
-        corpo, situacao = (json.dumps(dados).encode(), 200) if dados is not None else (b"", 204)
-        assinada = assinatura.da_resposta(self._porteiro.chave, pedido.path, pedido.headers[assinatura.VEZ], situacao, corpo)
-        return web.Response(status=situacao, body=corpo, content_type="application/json", headers={assinatura.ASSINATURA: assinada})
-
-    def _proxima(self):
-        """Primeiro a que está tocando, depois a mais nova."""
-        agora, na_tela = self.relogio(), self.canal.musica and int(self.canal.musica["id"])
-        prontas = [(m, versos) for m, versos in faltam(self.banco) if self._fora.get(m["id"], 0) <= agora]
-        return max(prontas, key=lambda x: (x[0]["id"] == na_tela, x[0]["id"]), default=None)
-
-    async def entregar(self, pedido):
-        await self._porta(pedido)
-        fim = time.monotonic() + ESPERA
-        while time.monotonic() < fim and pedido.transport and not pedido.transport.is_closing():    # quem desistiu não leva a música
-            if achou := self._proxima():
-                m, versos = achou
-                self._fora[m["id"]] = self.relogio() + COM_ELE
-                return self._responder(pedido, {"musica": m["id"], "titulo": m["titulo"], "artista": m["artista"], "versos": _versos_do_pedido(m, versos)})
-            await asyncio.sleep(self.olhar)
-        return self._responder(pedido)
-
-    async def receber(self, pedido):
-        await self._porta(pedido)
-        try:
-            d = await pedido.json()
-            id_, traducoes = int(d["musica"]), {str(c).strip().upper(): str(t).strip()[:TAMANHO] for c, t in d.get("traducoes", {}).items()}
-        except (AttributeError, KeyError, TypeError, ValueError):
-            raise web.HTTPBadRequest() from None
-        salvos = self._salvar(id_, traducoes)
-        if any(m["id"] == id_ for m, _ in faltam(self.banco)):
-            n = self._falhas[id_] = self._falhas.get(id_, 0) + 1
-            self._fora[id_] = self.relogio() + TENTAR_DE_NOVO[min(n, len(TENTAR_DE_NOVO)) - 1]
-            log.warning("a tradução da música %s não veio inteira (%s). Tento de novo mais tarde", id_, str(d.get("erro") or f"{salvos} versos")[:200])
-        else:
-            self._falhas.pop(id_, None)
-            self._fora.pop(id_, None)
-        return self._responder(pedido, {"salvos": salvos})
-
-    def _salvar(self, id_, traducoes):
-        codigos = {codigo(id_, v["numero"], v["original"]): v["original"] for v in self.banco.versos(id_) if not v["traducao"]}
-        novas, iguais = {}, {}
-        for cod, original in codigos.items():       # verso repetido, mesma tradução
-            if traducoes.get(cod):
-                novas[cod] = iguais.setdefault(original, traducoes[cod])
-        salvos = self.banco.salvar_traducoes(novas, "auto")["salvos"] if novas else 0
-        if salvos:
-            self.canal.atualizar_musica(self.banco.mensagem_musica(id_))
-            log.info("tradução: música %s, %d versos", id_, salvos)
-        return salvos

@@ -12,12 +12,12 @@ from .canal import Canal
 from .celular import Celular
 from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
+from .fila import Fila
 from .ouvido import Microfone, Ouvido
 from .painel import Painel
 from .servicos import Servicos
 from .servicos.biblioteca import Biblioteca, achar_programa
 from .servicos.shazam import Shazam
-from .tradutor import Fila
 from .web import criar
 
 
