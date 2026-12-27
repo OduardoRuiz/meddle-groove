@@ -15,9 +15,8 @@ from .ouvido import BLOCO
 
 log = logging.getLogger(__name__)
 CABECALHO = "X-Meddle-Groove"   # um site aberto no navegador não consegue mandar este cabeçalho para cá
-ATIVO = 5      # segundos sem som para dizer que o microfone caiu
-VOLTA = 15     # segundos sem som para o microfone do computador assumir
-MORTO = 10     # segundos sem som para desistir da ligação
+VOLTA = 20     # segundos sem som para dizer que ele sumiu. Antes disso é a rede engasgada: a música continua na tela
+MORTO = 40     # segundos sem som para desistir da ligação. O app desiste antes e abre outra
 
 
 class Celular:
@@ -26,10 +25,6 @@ class Celular:
         self._ultimo = float("-inf")
         self._sessao, self._esperada = None, 0    # número da próxima amostra
         self._ligacao = None
-
-    @property
-    def ligado(self):
-        return time.monotonic() - self._ultimo < ATIVO
 
     @property
     def manda(self):

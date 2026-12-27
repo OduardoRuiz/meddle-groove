@@ -17,7 +17,7 @@ import java.util.UUID;
 public final class Envio implements Runnable {
     public static final int TAXA = 16000;
     private static final int GUARDA = TAXA * 2 * 30, REPETE = TAXA * 2 * 20, PEDACO = TAXA / 10 * 2;
-    private static final long PRESO = 8000;
+    private static final long PRESO = 5000;
 
     private final String servidor, sessao = UUID.randomUUID().toString();
     private final int porta;
@@ -53,7 +53,7 @@ public final class Envio implements Runnable {
     }
 
     @Override public void run() {
-        long espera = 1000;
+        long ultimaVez = agora();
         while (true) {
             long antes;
             synchronized (this) {
@@ -69,8 +69,9 @@ public final class Envio implements Runnable {
                 ligado = false;
                 escrevendoDesde = 0;
                 fecharLigacao();
-                espera = enviados > antes ? 1000 : Math.min(espera * 2, 15000);
-                long ate = agora() + espera;
+                if (enviados > antes) ultimaVez = agora();
+                // queda curta: insiste logo, para a música não sair da tela. Servidor desligado: poupa a bateria
+                long ate = agora() + (agora() - ultimaVez < 60000 ? 1000 : 15000);
                 try {
                     while (!parado && agora() < ate) wait(Math.max(1, ate - agora()));
                 } catch (InterruptedException e) {
@@ -86,7 +87,8 @@ public final class Envio implements Runnable {
             if (parado) return;
             ligacao = s;
         }
-        s.connect(new InetSocketAddress(servidor, porta), 5000);
+        s.setSendBufferSize(32000);              // 1 s de som: se a rede some, a escrita trava logo e dá para perceber
+        s.connect(new InetSocketAddress(servidor, porta), 3000);
         s.setTcpNoDelay(true);
         OutputStream saida = s.getOutputStream();
         long posicao;

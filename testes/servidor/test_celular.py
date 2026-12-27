@@ -63,7 +63,7 @@ class TesteCelular(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
-        for nome, valor in (("ATIVO", 0.3), ("VOLTA", 0.6), ("MORTO", 1)):
+        for nome, valor in (("VOLTA", 0.6), ("MORTO", 1)):
             self.addCleanup(setattr, mod_celular, nome, getattr(mod_celular, nome))
             setattr(mod_celular, nome, valor)
         self.ouvido, banco = Ouvido(), Banco(Path(t.name) / "m.db")
@@ -113,7 +113,7 @@ class TesteCelular(unittest.IsolatedAsyncioTestCase):
             fila.put_nowait(dados[i:i + 3333])
         await self.ate(lambda: len(self.guardado()) == 20000)
         self.confere(0, 20000)
-        self.assertEqual((self.ouvido.fonte, self.celular.ligado), ("celular", True))
+        self.assertEqual((self.ouvido.fonte, self.celular.manda), ("celular", True))
         fila.put_nowait(None)
         self.assertEqual(await tarefa, 200)
 
@@ -163,7 +163,7 @@ class TesteCelular(unittest.IsolatedAsyncioTestCase):
         pc._recebe(bloco, time.time())
         self.confere(0, 8000)
         await asyncio.sleep(0.4)
-        self.assertEqual((self.celular.ligado, self.celular.manda), (False, True))
+        self.assertTrue(self.celular.manda)
         await asyncio.sleep(0.3)
         pc._recebe(bloco, time.time())          # o celular sumiu: o computador volta
         self.assertEqual((self.ouvido.fonte, len(self.guardado())), ("computador", BLOCO))
@@ -179,7 +179,7 @@ class TesteCelular(unittest.IsolatedAsyncioTestCase):
     async def test_desligar_com_o_celular_ligado_e_rapido(self):
         fila, tarefa = self.ligar()
         fila.put_nowait(contagem(0, 8000).tobytes())
-        await self.ate(lambda: self.celular.ligado)
+        await self.ate(lambda: self.celular.manda)
         t = time.monotonic()
         await self.site.server.close()
         self.assertLess(time.monotonic() - t, 2)
@@ -201,9 +201,10 @@ class TesteProgramaInteiro(unittest.TestCase):
                         break
                     except OSError:
                         time.sleep(0.2)
-                time.sleep(1.5)
-                s = json.load(urllib.request.urlopen("http://127.0.0.1:8791/saude", timeout=5))
-                self.assertEqual((s["microfone"], s["som_vem_de"], s["estado"]), (True, "celular", "ouvindo"))
+                for espera in (1.5, 6):      # e uma queda curta da rede não muda nada
+                    time.sleep(espera)
+                    s = json.load(urllib.request.urlopen("http://127.0.0.1:8791/saude", timeout=5))
+                    self.assertEqual((s["microfone"], s["som_vem_de"], s["estado"]), (True, "celular", "ouvindo"))
             finally:
                 p.kill()
                 p.wait()
