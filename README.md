@@ -49,6 +49,7 @@ só o texto. No fim o som é apagado; sem nome, sobra um trecho de 20 segundos p
 | Pasta | O que tem |
 |---|---|
 | `servidor/` | o servidor, em Python: banco, avisos às telas e formato dos reconhecedores |
+| `app/` | o app do celular, em construção. Por enquanto, só a parte que manda o som ao servidor |
 | `previa/` | desenho das telas (`index.html`) e do painel (`painel.html`), com músicas inventadas. Abra no navegador |
 | `testes/` | os testes de viabilidade e, em `testes/servidor`, os testes do servidor |
 | `catalogo/` | ferramentas para catalogar os discos |

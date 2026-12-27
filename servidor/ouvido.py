@@ -42,17 +42,33 @@ class Ouvido:
 
     def __init__(self, segundos=900):
         self.maximo = int(segundos * TAXA)
+        self.fonte = None      # de que microfone veio o som guardado
         self.zerar()
 
     def zerar(self):
         self._blocos, self._guardadas = deque(), 0
         self._zero = None      # hora em que a contagem começou
         self._total = 0
+        self._atrasado_desde = None
 
-    def receber(self, bloco, chegou):
+    def _perdeu_som(self, atraso, chegou, contado):
+        if not contado:
+            return abs(atraso) > 1
+        # as amostras vêm numeradas: atraso é a rede engasgada, e o som chega todo de uma vez. Só se nunca recuperar é que faltou som
+        if atraso <= 1:
+            self._atrasado_desde = None
+            return False
+        self._atrasado_desde = chegou if self._atrasado_desde is None else self._atrasado_desde
+        return chegou - self._atrasado_desde > 5
+
+    def receber(self, bloco, chegou, fonte="computador", contado=False):
+        """contado: quem manda garante que este pedaço vem logo depois do anterior, mesmo que chegue atrasado."""
+        if fonte != self.fonte:
+            self.zerar()
+            self.fonte = fonte
         bloco = (np.clip(bloco, -1, 1) * 32767).astype(np.int16)
         duracao = len(bloco) / TAXA
-        if self._zero is not None and abs(chegou - self.agora - duracao) > 1:
+        if self._zero is not None and self._perdeu_som(chegou - self.agora - duracao, chegou, contado):
             log.info("falha no som: recomeçando")
             self.zerar()
         if self._zero is None:
@@ -97,8 +113,9 @@ class Ouvido:
 class Microfone:
     """Microfone deste computador. Se cair, tenta de novo sozinho."""
 
-    def __init__(self, ouvido, nome=""):
-        self.ouvido, self.nome, self.ligado = ouvido, nome, False
+    def __init__(self, ouvido, nome="", calado=lambda: False):
+        """calado: diz se outro microfone está valendo no lugar deste."""
+        self.ouvido, self.nome, self.calado, self.ligado = ouvido, nome, calado, False
         self._ultimo = 0.0
 
     def _abrir(self):
@@ -119,7 +136,8 @@ class Microfone:
     def _recebe(self, bloco, hora):
         self._ultimo = time.time()
         self.ligado = True
-        self.ouvido.receber(bloco, hora)
+        if not self.calado():
+            self.ouvido.receber(bloco, hora)
 
     async def rodar(self):
         avisado = False

@@ -9,6 +9,7 @@ from .aprendiz import Aprendiz
 from .banco import Banco
 from .busca import Busca
 from .canal import Canal
+from .celular import Celular
 from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
 from .ouvido import Microfone, Ouvido
@@ -34,11 +35,12 @@ def main():
     busca = Busca(banco, canal, dados / "capas")
     descobridor = biblioteca and Descobridor(banco, biblioteca, servicos, busca, dados / "sem_nome", *(
         (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])) if "letra" in c["reconhecimento"]["ordem"] else (None, None)))
-    microfone = Microfone(ouvido, c["microfone"]["nome"])
-    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: microfone.ligado, busca, aprendiz, descobridor)
-    tarefas = [microfone.rodar, escuta.rodar, *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])] if c["microfone"]["ligado"] else []
+    celular = Celular(ouvido)
+    microfone = Microfone(ouvido, c["microfone"]["nome"], calado=lambda: celular.manda)
+    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: celular.ligado or (microfone.ligado and not celular.manda), busca, aprendiz, descobridor)
+    tarefas = [escuta.rodar, *([microfone.rodar] if c["microfone"]["ligado"] else []), *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])]
     try:
-        web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor,
+        web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

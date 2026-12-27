@@ -5,7 +5,7 @@ endereco = "127.0.0.1"   # só este computador. Para abrir na rede de casa: "0.0
 porta = 8770
 dados = "dados"          # pasta do banco e das capas
 
-[microfone]              # o deste computador
+[microfone]              # o deste computador. Descansa sozinho enquanto o celular estiver mandando som
 ligado = true
 nome = ""                # vazio usa o microfone padrão. Ou um pedaço do nome dele
 volume_minimo = -45.0    # em dB. Abaixo disso é silêncio. O volume de agora aparece em /saude

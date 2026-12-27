@@ -11,7 +11,7 @@ TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
 
 
-def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None):
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None):
     """tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
     pasta_capas = Path(pasta_capas)
     pasta_capas.mkdir(parents=True, exist_ok=True)
@@ -41,10 +41,13 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         return web.json_response({
             "ligado_ha": round(time.time() - ligado_em), "telas": canal.telas, "estado": canal.estado["estado"],
             "microfone": canal.estado["microfone"], "volume": escuta.volume() if escuta else None,
+            "som_vem_de": escuta.ouvido.fonte if escuta and canal.estado["microfone"] else None,
             "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "sem_nome": {"procurando": conta.get("procurando", 0), "esperando_o_dono": conta.get("do_dono", 0)}, "servicos": lista})
 
     async def ao_desligar(_):
         canal.fechar()
+        if celular:
+            await celular.fechar()
 
     async def trabalhar(_):
         rodando = [asyncio.create_task(t()) for t in tarefas]
@@ -58,6 +61,8 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
     app = web.Application()
     app[SINAL] = sinal
     app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.static("/capas", pasta_capas)])
+    if celular:
+        app.add_routes([web.post("/som", celular.receber)])
     app.on_shutdown.append(ao_desligar)
     app.cleanup_ctx.append(trabalhar)
     return app

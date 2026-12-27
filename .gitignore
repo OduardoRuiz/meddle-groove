@@ -28,11 +28,15 @@ dados/
 .env*
 !.env.exemplo
 *.key
+*.jks
+*.keystore
 *.pem
 # Gerados
 __pycache__/
 *.exe
 *.pdb
+*.apk
+*.class
 .venv/
 venv/
 # Configuração deste aparelho (o exemplo sobe, a de verdade não)
