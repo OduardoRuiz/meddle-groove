@@ -110,7 +110,8 @@ As fontes ficam **no nosso servidor**, não no Google Fonts: a tela precisa abri
 - O botão de tradução oferece os dois formatos também no celular [Decidido 26/12/2026].
 - Tocar na capa abre as curiosidades. Nas partes sem letra, a capa cresce e elas aparecem embaixo dela. Não há faixa fixa como na TV [Decidido 26/12/2026].
 - A moldura do chassi some ou fica bem fina: a largura é da letra.
-- **Ouvir de novo** [Decidido 27/12/2026]: só a setinha ↻, de 20px, com área de toque de 48px. Em pé, no canto de baixo à direita; deitado, no meio, embaixo.
+- **Ouvir de novo** [Decidido 27/12/2026]: só a setinha ↻, de 20px, com área de toque de 48px. Em pé, no canto de baixo à direita; deitado, no rodapé,
+  logo depois de MIC ACTIVE, com 16px (solto no meio quebrava o desenho).
   Esquece o que está na tela e pergunta na hora (`POST /ouvir`, sem senha). Não apaga nada. Não existe na TV e some em NO SIGNAL.
 
 ### Celular deitado [Decidido 26/12/2026]
