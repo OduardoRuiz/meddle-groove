@@ -164,6 +164,7 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
 
     async def test_dois_pedacos_da_mesma_musica(self):
         """Uma parada de 1,5 s dividiu a música. Em qualquer ordem, o segundo pedaço fica 91,5 s depois do primeiro."""
+        self.painel.prazo = 30          # vários pedidos antes de desfazer: com o PC ocupado, 0,3 s não chega
         segundo = self.banco.criar_sem_nome(2091.5, 80, None, self.id)
         imp2 = self.banco.criar_impressao(80)
         self.banco.mudar_sem_nome(segundo, impressao_id=imp2, situacao="do_dono")

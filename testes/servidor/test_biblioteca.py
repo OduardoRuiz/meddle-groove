@@ -213,6 +213,17 @@ class TesteMudancas(Base):
         self.assertEqual(titulo, "A")
         self.assertAlmostEqual(posicao, 20, delta=0.5)
 
+    async def test_registro_fraco_e_trocado_sozinho(self):
+        """O que se sabia da música era só ventilador. O Shazam diz qual é, e ela toca alto: o som novo entra no lugar."""
+        id_ = self.banco.criar_musica("A", "Banda")
+        fraco = self.banco.criar_impressao(95, id_)
+        await self.bib.guardar(fraco, np.random.default_rng(3).integers(-300, 300, 95 * TAXA).astype(np.int16))
+        await self.tocar(("A", A, 0), (None, MUDO, 0))
+        self.assertIsNone(self.banco.impressao(fraco))
+        self.assertEqual(len(self.aprendido("A")), 1)
+        await self.tocar(("A", ruido(A), 0), (None, MUDO, 0), internet=False)
+        self.assertEqual(self.shazam.vezes, 0)
+
 
 class TesteQuedas(Base):
     async def test_consulta_enquanto_aprende_e_morte_no_meio(self):

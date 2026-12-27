@@ -34,6 +34,8 @@ CORTE_MENOR = -45.0  # numa sala muito quieta, não descer mais que isso
 PERTO = 3            # o dono avisa que a música começou: som que começou até tantos segundos antes ou depois é ela
 AVISO = 20           # o aviso do dono vale por tantos segundos, se nada tocar
 FALSO = 8            # som mais curto que isso, logo depois do aviso, não era a música
+FALHAS = 2           # vezes, na mesma execução, em que a biblioteca não reconheceu um pedaço que já devia saber: o que ela tem não presta
+BOM = 5              # em dB acima do corte. Só um som assim entra no lugar do antigo
 ANTERIOR = 900       # a música anterior só é pista se tocou há menos que isso
 
 
@@ -191,6 +193,7 @@ class Escuta:
         if self.descobridor and self.servicos.pista:
             self.descobridor.apareceu(self.servicos.pista, id_, r)      # já tinha tocado aqui, sem nome
         t, marca = self.tocando, (som.comeco, r.posicao, r.velocidade)
+        falhou = not r.musica_id and "biblioteca" in self.servicos.nao_sabem and not self.banco.falta_aprender(id_, r.posicao, r.posicao + JANELA)
         if t and t["id"] == id_:
             if abs(r.posicao - self._esperada(som.comeco)) > SALTO:
                 # refrão repetido engana: só acredita se a escuta seguinte concordar com o salto
@@ -200,8 +203,9 @@ class Escuta:
                 acabou = self._fechar_trecho(antes[0] - antes[1] / antes[2])
                 t.update(marcas=[antes], desde=acabou)
             self._salto, t["pausa"] = None, None
+            t["falhas"] += falhou
             if r.musica_id:
-                t["refazer"] = False      # a biblioteca conhece: o que foi aprendido antes presta
+                t["refazer"], t["serve"] = False, True      # a biblioteca conhece: o que foi aprendido antes presta
             t["marcas"].append(marca)
             if som.comeco - max(t["desde"], t["marcas"][0][0]) > TRECHO_MAXIMO:
                 self._fechar_trecho()
@@ -217,7 +221,7 @@ class Escuta:
         acabou = self._fechar_trecho(comecou)
         self._esquecer()
         comecou = max(comecou, acabou)
-        self.tocando = dict(id=id_, marcas=[marca], desde=comecou, pausa=None, dono=False, refazer=False,
+        self.tocando = dict(id=id_, marcas=[marca], desde=comecou, pausa=None, dono=False, refazer=False, falhas=int(falhou), serve=bool(r.musica_id),
                             historico=self.banco.tocou(id_, comecou, 0, r.quem))
         mensagem = self.banco.mensagem_musica(id_)
         self.canal.tocar(mensagem, r.posicao, som.comeco, r.velocidade, self.banco.musica(id_)["ajuste"])
@@ -245,7 +249,7 @@ class Escuta:
         self._fechar_misterio(comecou)
         self._fechar_trecho(comecou)
         self._esquecer()
-        self.tocando = dict(id=id_, marcas=[(comecou, 0.0, 1.0)], desde=comecou, pausa=None, dono=True, refazer=True,
+        self.tocando = dict(id=id_, marcas=[(comecou, 0.0, 1.0)], desde=comecou, pausa=None, dono=True, refazer=True, falhas=0, serve=False,
                             historico=self.banco.tocou(id_, comecou, 0, "dono"))
         m = self.banco.mensagem_musica(id_)
         self.canal.tocar(m, 0.0, comecou, 1.0, self.banco.musica(id_)["ajuste"])
@@ -378,7 +382,8 @@ class Escuta:
         if self.aprendiz and len(marcas) > 1:          # uma escuta só não basta para confiar
             amostras, hora = self.ouvido.trecho(max(comeco, t["desde"]), fim)
             if amostras is not None:
-                self.aprendiz.aprender(Trecho(t["id"], amostras, pos1 + (hora - hora1) * vel, vel, t["refazer"]))
+                fraco = t["falhas"] >= FALHAS and not t["serve"] and volume(amostras / 32768) >= self._teto() + BOM
+                self.aprendiz.aprender(Trecho(t["id"], amostras, pos1 + (hora - hora1) * vel, vel, t["refazer"] or fraco))
         return fim
 
     # --- no servidor ---

@@ -190,6 +190,21 @@ class TesteEscuta(Base):
             self.assertEqual(self.canal.estado["estado"], "tocando")
             self.assertAlmostEqual(self.canal.posicao["medida_em"] - self.canal.posicao["posicao"] - INICIO, 8 + quieto, delta=0.2)
 
+    async def test_so_som_alto_troca_o_que_ja_se_sabia(self):
+        class NaoSabe:
+            nome = "biblioteca"
+
+            async def reconhecer(self, som):
+                return None
+        for corte, troca in ((-45.0, True), (-24.5, False)):       # o mesmo som, longe e perto do corte
+            self.montar(lambda t: ("A", t))
+            guardados = []
+            self.escuta = Escuta(self.ouvido, Servicos([NaoSabe(), self.servico], ["biblioteca", "falso"], relogio=lambda: self.hora), self.banco, self.canal,
+                                 volume_minimo=corte, aprendiz=type("G", (), {"aprender": staticmethod(guardados.append)}))
+            self.banco.criar_impressao(200, self.banco.criar_musica("A", "Banda"))
+            await self.tocar(musica(100), silencio(12))
+            self.assertEqual([g.refazer for g in guardados], [troca])
+
     async def test_aviso_do_dono_vence_se_nada_tocar(self):
         self.montar(lambda t: None)
         id_ = self.banco.achar_ou_criar(Resultado("dono", 0, titulo="A", artista="Banda"))
