@@ -82,15 +82,22 @@ class Fila:
     # --- o que o descobridor pede ao PC (servidor/no_pc.py) ---
     async def pedir_ao_pc(self, servico, dados, limite):
         """Espera o PC responder. TimeoutError se ele não vier, ou sumir no meio."""
-        n = secrets.token_hex(8)
+        n, fim = secrets.token_hex(8), time.monotonic() + limite
         self._pedidos[n] = {"servico": servico, "dados": dados, "volta": asyncio.get_running_loop().create_future(), "levado": False}
         try:
-            return await asyncio.wait_for(self._pedidos[n]["volta"], limite)
+            while not (volta := self._pedidos[n]["volta"]).done():
+                if time.monotonic() > fim or not self.ligado():
+                    raise TimeoutError
+                await asyncio.wait([volta], timeout=self.olhar)
+            return volta.result()
         finally:
             del self._pedidos[n]
 
     async def entregar_descoberta(self, pedido):
+        """O ajudante faz um por vez. Se ele pede outro sem ter respondido, religou no meio: leva o mesmo de novo."""
         await self._porta(pedido)
+        for p in self._pedidos.values():
+            p["levado"] = False
         fim = time.monotonic() + ESPERA
         while time.monotonic() < fim and pedido.transport and not pedido.transport.is_closing():
             for n, p in self._pedidos.items():

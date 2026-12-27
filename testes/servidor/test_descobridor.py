@@ -263,13 +263,23 @@ class TesteDescobridor(unittest.IsolatedAsyncioTestCase):
                          {"titulo": "Canção", "artista": "Banda", "disco": "Disco da lista", "segundos": 91.0}})
 
     async def test_ordem_respeita_o_dono_e_a_letra(self):
-        id_ = await self.na_playlist(recusadas=[{"id": 99, "isrc": None, "titulo": "canção", "artista": "Banda"}])
+        id_ = await self.na_playlist(recusadas=[{"id": 99, "isrc": None, "titulo": "Cancao - 2011 Remaster", "artista": "Banda"}])
         await self.d.pela_ordem()
         self.assertIsNotNone(self.banco.sem_nome(id_))
         self.banco.c.execute("UPDATE sem_nome SET recusadas = NULL")
         self.d._deixar_para_o_dono(id_, dict(titulo="Outra", artista="Gente", motivo="a letra não bateu"))
         await self.d.pela_ordem()                                       # a letra diz uma, a playlist diz outra: o dono decide
         self.assertEqual(json.loads(self.banco.sem_nome(id_)["palpite"])["playlist"]["titulo"], "Canção")
+
+    async def test_ordem_confere_de_novo_depois_da_internet(self):
+        id_ = await self.na_playlist()
+
+        async def enquanto_isso(*_):
+            self.d._deixar_para_o_dono(id_, dict(titulo="Outra", artista="Gente", motivo="a letra não bateu"))
+            return None, None, None
+        self.f.capa_de = enquanto_isso
+        await self.d.pela_ordem()
+        self.assertIsNotNone(self.banco.sem_nome(id_))
 
     async def test_ordem_espera_o_som_ser_aprendido(self):
         id_ = await self.na_playlist()

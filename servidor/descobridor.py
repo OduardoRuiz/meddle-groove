@@ -192,13 +192,12 @@ class Descobridor:
         for certo, achados in ((True, achou), (False, palpites)):
             for id_, a in achados.items():
                 f, s = self.ordem[a.faixa], sons[id_]
-                if self._recusada(id_, Resultado("playlist", 0.0, titulo=f["titulo"], artista=f["artista"])):
+                if self._recusou_faixa(id_, f):
                     continue
                 if a.ponto is None and not ordem.dura_isso(s["tocou"], f["segundos"]):      # tocou outra vez, mas o som guardado é de uma vez incompleta
                     continue
                 palpite = json.loads(s["palpite"] or "{}")
-                discorda = palpite.get("titulo") and ordem.chave(palpite["titulo"], palpite["artista"]) != f["chave"]
-                if certo and not discorda:
+                if certo and not self._letra_discorda(s, f):
                     if s["pronta"]:
                         await self._nome_da_ordem(id_, f, a.ponto)
                     else:
@@ -207,8 +206,19 @@ class Descobridor:
                     self.banco.mudar_sem_nome(id_, palpite=json.dumps(palpite | {"playlist": dica}, ensure_ascii=False))
         self._visto = None if pendente else toques
 
+    def _recusou_faixa(self, id_, f):
+        """O dono já disse que não é esta, mesmo escrita de outro jeito."""
+        return any(ordem.chave(x["titulo"], x["artista"]) == f["chave"] for x in self.banco.recusadas(id_))
+
+    @staticmethod
+    def _letra_discorda(s, f):
+        palpite = json.loads(s["palpite"] or "{}")
+        return bool(palpite.get("titulo")) and ordem.chave(palpite["titulo"], palpite["artista"]) != f["chave"]
+
     async def _nome_da_ordem(self, id_, f, ponto):
         s, letra = self.banco.sem_nome(id_), None
+        if s is None:
+            return
         partes = [x for p in json.loads(s["transcricao"] or "[]") for x in p]
         if ponto is None and partes:
             try:
@@ -222,7 +232,8 @@ class Descobridor:
             capa, _, ano = await self.busca.capa_de(f["titulo"], f["artista"])
         except Exception as erro:
             log.warning("capa de %s: %r", f["titulo"], erro)
-        if self.banco.sem_nome(id_) is None:
+        s = self.banco.sem_nome(id_)      # a internet demora: a letra ou o dono podem ter respondido nesse meio tempo
+        if s is None or self._letra_discorda(s, f) or self._recusou_faixa(id_, f):
             return
         r = Resultado("playlist", 0.0, titulo=f["titulo"], artista=f["artista"], disco=f["disco"], ano=ano, capa_url=capa)
         musica = self.banco.achar_parecida(f["chave"], ordem.chave) or self.banco.achar_ou_criar(r)

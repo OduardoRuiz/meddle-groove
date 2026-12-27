@@ -45,10 +45,10 @@ def ler(arquivo):
         return []
 
 
-def _andar(ordem, i, comeco, toques, seguinte=None):
+def _andar(ordem, i, conhecida, toques, seguinte=None):
     """Da conhecida da posição i em diante. {sem nome: Achado}, ou None se algo não encaixar.
     seguinte: (posição, começo) da próxima conhecida. Sem ela, vai até onde encaixar."""
-    achados, k = {}, i
+    achados, k, comeco = {}, i, conhecida.inicio
 
     def proxima(inicio, serve):
         """A faixa depois da k que começa nesta hora. As curtas podem ter tocado sem deixar rastro."""
@@ -62,9 +62,12 @@ def _andar(ordem, i, comeco, toques, seguinte=None):
         return None
 
     for t in toques:
-        dentro = t.inicio - comeco
-        if dentro > 0 and t.inicio + t.tocou <= comeco + ordem[k]["segundos"] + FOLGA:      # o resto de uma que só se conhecia em parte
-            if k != i:
+        dentro, fim = t.inicio - comeco, comeco + ordem[k]["segundos"]
+        if t.sem_nome in achados:      # o mesmo som em dois lugares: não dá para saber de qual ele é
+            return None
+        if dentro > 0 and t.inicio + t.tocou <= fim + FOLGA:      # o resto de uma que só se conhecia em parte
+            # a conhecida ainda era ouvida quando este som começou, e ele vai até o fim dela. Senão, pode ser outra no lugar
+            if k != i or conhecida.tocou < dentro + FOLGA or t.inicio + t.tocou < fim - 2 * FOLGA:
                 return None if seguinte else achados
             achados[t.sem_nome] = Achado(k, dentro)
             continue
@@ -82,7 +85,7 @@ def _para_tras(ordem, j, comeco, toques):
     achados = {}
     for t in reversed(toques):
         j -= 1
-        if j < 0 or not dura_isso(t.tocou, ordem[j]["segundos"]) or abs(t.inicio + ordem[j]["segundos"] - comeco) > FOLGA:
+        if j < 0 or t.sem_nome in achados or not dura_isso(t.tocou, ordem[j]["segundos"]) or abs(t.inicio + ordem[j]["segundos"] - comeco) > FOLGA:
             break
         achados[t.sem_nome], comeco = Achado(j, None), t.inicio
     return achados
@@ -93,9 +96,9 @@ def descobrir(ordem, toques):
     onde = {}
     for i, f in enumerate(ordem):
         onde.setdefault(f["chave"], []).append(i)
-    certos, palpites, duvidas = {}, {}, set()
+    certos, palpites, duvidas, incertas = {}, {}, set(), set()
 
-    def anotar(destino, respostas):
+    def anotar(destino, duvidas, respostas):
         """Só vale se houver um jeito só de encaixar."""
         respostas = [r for r in respostas if r]
         for id_ in {s for r in respostas for s in r}:
@@ -111,9 +114,9 @@ def descobrir(ordem, toques):
         antes = next((x for x in reversed(limites) if x < n), -1)
         if meio := toques[n + 1:depois][:MAIOR_FILA + 1]:
             if depois < len(toques) and toques[depois].chave in onde and len(meio) <= MAIOR_FILA:
-                anotar(certos, [_andar(ordem, i, toques[n].inicio, meio, (j, toques[depois].inicio))
+                anotar(certos, duvidas, [_andar(ordem, i, toques[n], meio, (j, toques[depois].inicio))
                                 for i in onde[toques[n].chave] for j in onde[toques[depois].chave] if i < j])
-            anotar(palpites, [_andar(ordem, i, toques[n].inicio, meio) for i in onde[toques[n].chave]])
+            anotar(palpites, incertas, [_andar(ordem, i, toques[n], meio) for i in onde[toques[n].chave]])
         if meio := toques[antes + 1:n][-MAIOR_FILA:]:
-            anotar(palpites, [_para_tras(ordem, j, toques[n].inicio, meio) for j in onde[toques[n].chave]])
-    return ({s: a for s, a in certos.items() if s not in duvidas}, {s: a for s, a in palpites.items() if s not in certos and s not in duvidas})
+            anotar(palpites, incertas, [_para_tras(ordem, j, toques[n].inicio, meio) for j in onde[toques[n].chave]])
+    return ({s: a for s, a in certos.items() if s not in duvidas}, {s: a for s, a in palpites.items() if s not in certos and s not in duvidas | incertas})

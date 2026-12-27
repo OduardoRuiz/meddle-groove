@@ -42,6 +42,18 @@ class TesteOrdem(unittest.TestCase):
         self.assertEqual(descobrir(ordem(), [a, resto, b]), ({7: Achado(2, 50.0)}, {}))
         self.assertEqual(descobrir(ordem(), [a, resto]), ({}, {7: Achado(2, 50.0)}))
         self.assertEqual(descobrir(ordem(), [a, resto._replace(tocou=130.0), b]), ({}, {}))         # entra na outra
+        self.assertEqual(descobrir(ordem(), [a, resto._replace(tocou=65.0), b]), ({}, {}))          # não vai até o fim dela
+        self.assertEqual(descobrir(ordem(), [a._replace(tocou=50.0), resto, b]), ({}, {}))          # a conhecida já tinha parado: é outra
+
+    def test_o_mesmo_som_em_duas_faixas(self):
+        a, b, c, d = tocar("AbcD")
+        self.assertEqual(descobrir(ordem(), [a, b, c._replace(sem_nome=b.sem_nome), d])[0], {})
+
+    def test_certeza_nao_cai_por_causa_de_um_palpite(self):
+        """A está duas vezes na playlist, com vizinhas do mesmo tamanho, mas só um lugar tem C logo depois."""
+        lista = ordem("ABCDAFG")
+        lista[5] = lista[5] | {"segundos": 116.0}
+        self.assertEqual(descobrir(lista, tocar("AbC"))[0], {1: Achado(1, None)})
 
     def test_faixa_curta_que_nao_foi_guardada(self):
         self.assertEqual(descobrir(ordem(), tocar("FghI"))[0], {1: Achado(6, None)})

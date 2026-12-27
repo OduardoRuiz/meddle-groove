@@ -124,6 +124,17 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
             await no_pc.Pesquisa(self.fila).procurar("x")
         self.assertEqual(self.fila._pedidos, {})
 
+    async def test_pc_desligado_ou_religado_no_meio(self):
+        self.fila._visto = self.hora
+        t = asyncio.create_task(no_pc.Pesquisa(self.fila).procurar("x"))
+        await asyncio.sleep(0.05)
+        async with aiohttp.ClientSession() as s:
+            um = await self.ajudante._falar(s, "GET", "/ajudante/descobrir")          # levou e religou
+            self.assertEqual(await self.ajudante._falar(s, "GET", "/ajudante/descobrir"), um)
+        self.hora += fila.ESPERA * 2                                                  # agora desligou de vez
+        with self.assertRaises(Adiar):
+            await asyncio.wait_for(t, 5)
+
     async def test_musica_nova_e_traduzida_e_chega_na_tela(self):
         await self.ligar()
         await self.ate(lambda: self.fila.saude()["ligado"])
