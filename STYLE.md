@@ -116,8 +116,8 @@ As fontes ficam **no nosso servidor**, não no Google Fonts: a tela precisa abri
   logo depois de MIC ACTIVE, com 16px (solto no meio quebrava o desenho).
   Esquece o que está na tela e pergunta na hora (`POST /ouvir`, sem senha). Não apaga nada. Não existe na TV e some em NO SIGNAL.
 - **TV** [Decidido 27/12/2026]: uma telinha, do mesmo tamanho, ao lado do ↻ e antes do ⊘. Fica em todas as fases, menos NO SIGNAL, e não existe na tela da TV. Um toque abre a tela na TV
-  (`POST /tv`, sem senha). A resposta aparece ao lado dele, com o ⊘ escondido: ACCEPT ON YOUR TV (âmbar, até alguém responder), e por 5 segundos ON YOUR TV (turquesa), TV NOT FOUND · IS IT ON?,
-  NOT ALLOWED ON TV ou TV DID NOT OPEN (âmbar).
+  (`POST /tv`, sem senha). A resposta aparece ao lado dele, com o ⊘ escondido: ACCEPT ON YOUR TV (âmbar, até alguém responder), e por 5 segundos ON YOUR TV (turquesa), NOT ALLOWED ON TV
+  ou TV DID NOT OPEN (âmbar). Não achou a TV: só o desenho fica âmbar por 5 segundos, sem texto (pedido do dono).
 - Em pé, o rodapé fica à esquerda, para os três botões caberem [27/12/2026].
 - **Não é essa** [Decidido 26/12/2026, feito 27/12/2026]: o sinal ⊘, do mesmo tamanho, ao lado do ↻, só com música na tela. O primeiro toque pergunta
   NOT THIS SONG? em âmbar por 4 segundos (em pé, no lugar do rodapé); o segundo confirma (`POST /nao_e`, sem senha).

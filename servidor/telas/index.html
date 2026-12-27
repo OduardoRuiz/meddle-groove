@@ -767,8 +767,8 @@ $('#btOuvir').onclick = function () {
   var b = this; b.classList.remove('gira'); void b.offsetWidth; b.classList.add('gira'); b.blur();
   fetch('/ouvir', { method: 'POST', headers: { 'X-Meddle-Groove': '1' } }).catch(function () {});   /* sem servidor, a tela já mostra NO SIGNAL */
 };
-/* mostrar na TV: na primeira vez a TV pergunta se pode, e aí a gente avisa e espera a resposta */
-var DA_TV = { aberta: ['On your TV', 'ok'], pergunta: ['Accept on your TV', 'mal'], sem_tv: ['TV not found · Is it on?', 'mal'], recusou: ['Not allowed on TV', 'mal'], falhou: ['TV did not open', 'mal'] };
+/* mostrar na TV: na primeira vez a TV pergunta se pode, e aí a gente avisa e espera a resposta. Não achou: só o desenho fica âmbar */
+var DA_TV = { aberta: ['On your TV', 'ok'], pergunta: ['Accept on your TV', 'mal'], sem_tv: ['', 'mal'], recusou: ['Not allowed on TV', 'mal'], falhou: ['TV did not open', 'mal'] };
 var tvT = null, tvIndo = false;
 function falaTv(texto, cls, some) {
   clearTimeout(tvT); semCerteza();
