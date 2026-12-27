@@ -250,9 +250,11 @@ O de verdade é `servidor/telas/painel.html`; o que o servidor entrega está em 
 - [x] Avisar antes de sair com alteração não salva.
 - [x] Marcar o tempo com a posição real da música, pelas mensagens da seção 12.
 - [x] A mais que na prévia: corrigir nome, banda, disco e ano de uma música, e apagar música, com confirmação e Desfazer.
-- [x] Saúde: aparelhos, medidas, cota do Gemini e serviços, relidos a cada 5 segundos. Sem os botões de ligar, ordenar e testar.
+- [x] Saúde: aparelhos, medidas, cota do Gemini e serviços, relidos a cada 5 segundos. Cada serviço tem uma chave (a Biblioteca diz "Sempre ligada"), e "Testar serviços"
+  mostra a resposta de cada um na própria linha por 1 minuto. Desligado pelo dono não conta como aviso. A ordem só muda na configuração.
+- [x] Trocar capa: botão no disco e na música. Vale para o disco todo ou só para uma, pelo iTunes ou por foto, com a capa escolhida à vista antes de salvar.
 - [x] Backup em Saúde: fazer, baixar e restaurar com confirmação. Sem "Enviar backup": o arquivo vai na pasta `dados/backups` (ver `BACKUP.md`).
-- [ ] Ainda não aparecem: gasto da API, disco para confirmar, foto e trocar capa.
+- [ ] Ainda não aparecem: gasto da API, disco para confirmar e foto em "Sem nome".
 - [x] Curiosidades na página da música: texto, link da fonte, "Ver o trecho da página" fechado e Apagar, sem confirmação porque há Desfazer.
 
 ### Tradução por arquivo: o pedido pronto [Decidido 26/12/2026]
