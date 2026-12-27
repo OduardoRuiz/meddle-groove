@@ -63,8 +63,9 @@ def main():
             for i, v in enumerate(versos):
                 if q.get("trad") == "1" or q.get("trad") == "metade" and i % 2:
                     v["traducao"] = "Tradução inventada: " + v["original"].lower()
-            m["curiosidades"] = [{"texto": f"Curiosidade inventada número {i + 1}. " + "Um texto comprido para ver como a tela quebra as linhas. " * (i + 2),
-                                  "fonte": f"Fonte {i + 1}", "link": None} for i in range(int(q.get("curios", 0)))]
+            if "curios" in q:            # sem isto, as do banco
+                m["curiosidades"] = [{"texto": f"Curiosidade inventada número {i + 1}. " + "Um texto comprido para ver como a tela quebra as linhas. " * (i + 2),
+                                      "fonte": f"Fonte {i + 1}", "link": None} for i in range(int(q["curios"]))]
             if q.get("capa") == "0":
                 m["capa"] = None
             if canal.musica and canal.musica["id"] == m["id"] and "corrige" in q:
