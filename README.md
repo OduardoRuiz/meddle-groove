@@ -3,7 +3,7 @@
 Um aparelho para a sala que escuta a música tocando no ambiente (vitrola, CD, caixa Bluetooth) e mostra capa, artista e a letra no tempo certo,
 verso a verso, com tradução.
 
-> **Em construção.** O servidor, o app do celular, a tela e o painel já funcionam num computador. Falta levar o servidor para a TV Box e abrir a tela na TV.
+> **Em construção.** O servidor, o app do celular, a tela e o painel já funcionam, com o servidor numa TV Box. Falta abrir a tela na TV e a prova de uso longo.
 
 ## A ideia
 1. Um microfone ouve uns 10 segundos.
@@ -11,7 +11,7 @@ verso a verso, com tradução.
 3. Se não achar, pergunta ao **Shazam** e, por último, **transcreve o canto** e procura pela letra.
 4. As telas da casa mostram a mesma música, no mesmo verso.
 
-A meta é rodar numa TV Box antiga reaproveitada: processador ARM de 32 bits, 1 GB de memória e um cartão como disco.
+Roda numa TV Box antiga reaproveitada: processador ARM de 32 bits, 1 GB de memória e um cartão como disco.
 
 ## O que os testes mostraram
 | Teste | Resultado |
@@ -59,7 +59,7 @@ só o texto. No fim o som é apagado; sem nome, sobra um trecho de 20 segundos p
 | `previa/` | desenho das telas (`index.html`) e do painel (`painel.html`), com músicas inventadas. Abra no navegador |
 | `testes/` | os testes de viabilidade e, em `testes/servidor`, os testes do servidor. `testes/tela/simula.py` mostra as telas sem música tocando |
 | `catalogo/` | ferramentas para catalogar os discos |
-| `utilidades/` | `playlists.py` monta, no Spotify, uma playlist com os discos do catálogo, para tocar perto do microfone e a biblioteca aprender. `ligar.py` mantém o servidor e o ajudante ligados no PC. `caixa.sh` instala ou atualiza o servidor numa TV Box com Debian |
+| `utilidades/` | `playlists.py` monta, no Spotify, uma playlist com os discos do catálogo, para tocar perto do microfone e a biblioteca aprender. `ligar.py` mantém o servidor e o ajudante ligados no PC. `copiar_backups.py` guarda no PC os backups da TV Box. `caixa.sh` instala ou atualiza o servidor numa TV Box com Debian |
 | `STYLE.md` | guia visual e o formato das mensagens entre servidor e telas |
 | `BACKUP.md` | o que o backup automático guarda, como levar as cópias para outro lugar e como restaurar |
 
