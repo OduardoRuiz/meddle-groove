@@ -7,7 +7,6 @@ from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from servidor import tradutor
 from servidor.banco import Banco
 from servidor.canal import Canal
 from servidor.letras import ler_colado, ler_lrc
@@ -267,20 +266,6 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
         self.banco.salvar_traducoes({list(self.banco.codigos(self.id))[1]: "chegou agora"}, "auto")
         await self.pede("POST", f"/musica/{self.id}/traducao", versao=v, traducoes={"1": "O porto dorme"})
         self.assertEqual([x["traducao"] for x in self.banco.versos(self.id)], ["O porto dorme", "chegou agora", None])
-
-    async def test_lote_pede_so_o_que_falta(self):
-        [(m, versos)] = tradutor.faltam(self.banco)
-        c = list(self.banco.codigos(self.id))
-
-        async def rodar(texto):
-            self.assertIn(c[0], texto)
-            return json.dumps({"status": "SUCCESS", "structured_output": {"versos": [{"id": c[0], "pt": "O porto dorme"}, {"id": c[2], "pt": "Outra coisa"}, {"id": "M9V1-AAAA", "pt": "x"}, {"id": c[1], "pt": " "}]}})
-        self.assertEqual(await tradutor.traduzir(rodar, self.banco, m, versos), 2)
-        self.assertEqual([v["traducao"] for v in self.banco.versos(self.id)], ["O porto dorme", None, "O porto dorme"])      # verso repetido, mesma tradução
-        [(m, versos)] = tradutor.faltam(self.banco)
-        self.assertNotIn(c[0], tradutor._versos_do_pedido(m, versos))
-        self.banco.salvar_letra(self.id, "rascunho", VERSOS, "dono")
-        self.assertEqual(tradutor.faltam(self.banco), [])
 
     async def test_pagina(self):
         r = await self.site.get("/painel")

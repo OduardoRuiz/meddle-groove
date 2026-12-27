@@ -64,6 +64,8 @@ ALTER TABLE sem_nome ADD COLUMN proxima REAL NOT NULL DEFAULT 0;           -- ho
 CREATE INDEX sem_nome_impressao ON sem_nome (impressao_id);
 """, """
 ALTER TABLE musica ADD COLUMN portugues INTEGER;  -- 1: a letra não precisa de tradução
+""", """
+CREATE INDEX verso_sem_traducao ON verso (musica_id) WHERE traducao IS NULL;  -- a fila da tradução olha isto o tempo todo
 """]
 SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
 CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)

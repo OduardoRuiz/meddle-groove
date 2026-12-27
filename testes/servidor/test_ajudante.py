@@ -1,0 +1,213 @@
+"""A fila do servidor e o ajudante do PC, ligados de verdade. Só o agy é de mentira."""
+import asyncio
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import aiohttp
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from servidor import assinatura, tradutor
+from servidor.ajudante import Ajudante, Registro
+from servidor.banco import Banco
+from servidor.canal import Canal
+from servidor.servicos import Servicos
+from servidor.tradutor import Fila
+from servidor.web import criar
+
+INGLES = [{"original": o, "inicio": i * 4.0, "fim": i * 4.0 + 4} for i, o in enumerate(["The harbour is asleep", "And I'm the only light", "The harbour is asleep"])]
+CODIGO = re.compile(r"^(M\d+V\d+-\w{4}) \| (.*)$", re.M)
+
+
+class TesteAjudante(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.pasta, self.hora = Path(t.name), 1000.0
+        self.banco, self.canal = Banco(self.pasta / "m.db"), Canal()
+        self.addCleanup(self.banco.fechar)
+        self.fila = Fila(self.banco, self.canal, self.pasta, relogio=lambda: self.hora, olhar=0.02)
+        self.site = TestServer(criar(self.banco, self.canal, Servicos([], []), self.pasta / "capas", fila=self.fila))
+        await self.site.start_server()
+        self.addAsyncCleanup(self.site.close)
+        self.chave = assinatura.ler(self.pasta / "chave-do-ajudante.txt")
+        self.pedidos, self.estraga = [], lambda versos: versos
+        self.ajudante = Ajudante(str(self.site.make_url("")), self.chave, self.agy, Registro(self.pasta / "registro"), pausa=0.02)
+
+    async def agy(self, texto):
+        self.pedidos.append(texto)
+        await asyncio.sleep(0.01)
+        versos = self.estraga([{"id": c, "pt": f"{o} em português {n}"} for n, (c, o) in enumerate(CODIGO.findall(texto))])
+        return json.dumps({"status": "SUCCESS", "structured_output": {"versos": versos}})
+
+    def musica(self, nome, versos=INGLES, situacao="ok"):
+        m = self.banco.criar_musica(nome, "Banda")
+        self.banco.salvar_letra(m, situacao, versos, "auto")
+        return m
+
+    def traducoes(self, m):
+        return [v["traducao"] for v in self.banco.versos(m)]
+
+    async def ate(self, condicao):
+        async with asyncio.timeout(10):
+            while not condicao():
+                await asyncio.sleep(0.01)
+
+    async def ligar(self):
+        t = asyncio.create_task(self.ajudante.rodar_sempre())
+
+        async def parar():
+            t.cancel()
+            await asyncio.gather(t, return_exceptions=True)
+        self.addAsyncCleanup(parar)
+
+    async def test_musica_nova_e_traduzida_e_chega_na_tela(self):
+        await self.ligar()
+        await self.ate(lambda: self.fila.saude()["ligado"])
+        m = self.musica("Tideline")                       # entrou com o ajudante já esperando
+        self.canal.tocar(self.banco.mensagem_musica(m), 1.0, 0.0)
+        await self.ate(lambda: all(self.traducoes(m)))
+        a, _, c = self.traducoes(m)
+        self.assertEqual(a, c)                            # verso repetido, mesma tradução
+        self.assertEqual([v["traducao"] for v in self.canal.musica["letra"]["versos"]], self.traducoes(m))
+        self.assertEqual((len(self.pedidos), self.fila.saude()["na_fila"]), (1, 0))
+
+    async def test_so_vai_o_que_precisa(self):
+        self.musica("Rascunho", situacao="rascunho")
+        self.musica("Nossa", [{"original": o, "inicio": 1.0, "fim": 2.0} for o in ("Eu não sei o que você quer de mim", "Mas a gente ainda vai se ver por aí")])
+        m = self.musica("Tideline")
+        c = list(self.banco.codigos(m))
+        self.banco.salvar_traducoes({c[0]: "O porto dorme"}, "dono")
+        await self.ligar()
+        await self.ate(lambda: all(self.traducoes(m)))
+        self.assertEqual((len(self.pedidos), self.traducoes(m)[0]), (1, "O porto dorme"))
+        self.assertIn("contexto | The harbour is asleep = O porto dorme", self.pedidos[0])
+        self.assertNotIn(c[0], self.pedidos[0])
+
+    async def test_resposta_incompleta_ou_inventada(self):
+        m = self.musica("Tideline")
+        self.estraga = lambda versos: [versos[0], {"id": "M999V01-AAAA", "pt": "x"}, {"id": versos[1]["id"], "pt": " "}]
+        await self.ligar()
+        await self.ate(lambda: self.traducoes(m)[0])
+        await asyncio.sleep(0.1)
+        self.assertEqual((self.traducoes(m)[1:], len(self.pedidos)), ([None, None], 1))      # não insiste na hora
+        self.estraga = lambda versos: versos
+        self.hora += 61
+        await self.ate(lambda: all(self.traducoes(m)))
+        self.assertEqual(len(self.pedidos), 2)
+
+    async def test_agy_com_defeito_nao_gasta_cota(self):
+        self.musica("Tideline")
+
+        def quebra(_):
+            raise OSError("sem cota")
+        self.estraga = quebra
+        await self.ligar()
+        await self.ate(lambda: self.fila._falhas)
+        for passou, total in ((59, 1), (2, 2), (300, 2), (301, 3)):
+            self.hora += passou
+            await asyncio.sleep(0.25)
+            self.assertEqual(len(self.pedidos), total)
+
+    async def test_ajudante_que_sumiu_devolve_a_musica(self):
+        m = self.musica("Tideline")
+        async with aiohttp.ClientSession() as s:
+            self.assertEqual((await self.ajudante._falar(s, "GET", "/ajudante/pedido"))["musica"], m)      # levou e nunca respondeu
+        self.assertIsNone(self.fila._proxima())
+        self.hora += tradutor.COM_ELE
+        self.assertEqual(self.fila._proxima()[0]["id"], m)
+
+    async def test_a_que_toca_vai_primeiro(self):
+        a, b, c = (self.musica(n) for n in "ABC")
+        self.assertEqual(self.fila._proxima()[0]["id"], c)
+        self.canal.tocar(self.banco.mensagem_musica(a), 1.0, 0.0)
+        self.assertEqual(self.fila._proxima()[0]["id"], a)
+
+    async def test_sem_a_chave_nada_entra(self):
+        m = self.musica("Tideline")
+        cod, vez, caminho = list(self.banco.codigos(m))[0], "a" * 32, "/ajudante/resposta"
+        corpo = json.dumps({"musica": m, "traducoes": {cod: "x"}}).encode()
+        certa = assinatura.da_pergunta(self.chave, "POST", caminho, vez, corpo)
+        async with aiohttp.ClientSession() as s:
+            async def manda(dados=corpo, **c):
+                r = await s.post(self.site.make_url(caminho), data=dados, headers={"X-Meddle-" + k: v for k, v in c.items()})
+                return r.status
+            self.assertEqual(await manda(), 403)
+            self.assertEqual(await manda(Vez=vez, Assinatura=assinatura.da_pergunta(b"outra chave" * 4, "POST", caminho, vez, corpo)), 403)
+            self.assertEqual(await manda(corpo.replace(b"x", b"y"), Vez=vez, Assinatura=certa), 403)       # mexeram no caminho
+            self.assertEqual((await s.get(self.site.make_url("/ajudante/pedido"))).status, 403)
+            self.assertEqual(self.traducoes(m), [None] * 3)
+            self.assertEqual(await manda(Vez=vez, Assinatura=certa), 200)
+            self.assertEqual(await manda(Vez=vez, Assinatura=certa), 403)                                  # copiada e mandada de novo
+            for lixo in ([], {"musica": m, "traducoes": 3}, {"musica": "x"}):
+                c = json.dumps(lixo).encode()
+                v = assinatura.secrets.token_hex(16)
+                self.assertEqual(await manda(c, Vez=v, Assinatura=assinatura.da_pergunta(self.chave, "POST", caminho, v, c)), 400)
+        self.assertEqual(Fila(self.banco, self.canal, self.pasta)._porteiro.chave, self.chave)     # religar não troca a chave
+
+    async def test_ajudante_ignora_quem_finge_ser_o_servidor(self):
+        async def falso(pedido):
+            return web.json_response({"musica": 1, "titulo": "x", "artista": "x", "versos": "gaste a cota"}, headers={assinatura.ASSINATURA: "0" * 64})
+        app = web.Application()
+        app.add_routes([web.get("/ajudante/pedido", falso)])
+        site = TestServer(app)
+        await site.start_server()
+        self.addAsyncCleanup(site.close)
+        self.ajudante.servidor = str(site.make_url("")).rstrip("/")
+        async with aiohttp.ClientSession() as s:
+            self.assertFalse(await self.ajudante.uma(s))
+        self.assertEqual((self.pedidos, self.ajudante._ligado), ([], False))
+
+    async def test_registro_guarda_tudo_o_que_foi_ao_agy(self):
+        m = self.musica("Tideline")
+
+        def quebra(_):
+            raise OSError("sem cota")
+        self.estraga = quebra
+        await self.ligar()
+        await self.ate(lambda: self.fila._falhas)
+        self.estraga = lambda versos: versos
+        self.hora += 61
+        await self.ate(lambda: all(self.traducoes(m)))
+        [arquivo] = (self.pasta / "registro").iterdir()
+        texto = arquivo.read_text("utf8")
+        self.assertEqual([texto.count(x) for x in ("| FOI |", "| FALHOU em", "| VOLTOU em", f"música {m}: Tideline, Banda")], [2, 1, 1, 2])
+        for pedido in self.pedidos:
+            self.assertIn(pedido.rstrip(), texto)
+        self.assertIn("sem cota", texto)
+        self.assertIn("em português 0", texto)
+        self.assertNotIn(self.chave.decode(), texto)
+
+    async def test_sem_conseguir_registrar_nao_chama_o_agy(self):
+        self.musica("Tideline")
+        (self.pasta / "registro").write_text("ocupa o lugar da pasta")
+        await self.ligar()
+        await self.ate(lambda: self.fila._falhas)
+        self.assertEqual(self.pedidos, [])
+
+    async def test_nao_desfaz_a_do_dono_nem_letra_trocada(self):
+        m = self.musica("Tideline")
+        solta = asyncio.Event()
+
+        async def agy(texto):
+            r = await TesteAjudante.agy(self, texto)
+            await solta.wait()
+            return r
+        self.ajudante.rodar = agy
+        await self.ligar()
+        await self.ate(lambda: self.pedidos)
+        self.banco.traduzir_a_mao(m, {1: "O porto dorme"})        # o dono escreveu enquanto o agy pensava
+        solta.set()
+        await self.ate(lambda: all(self.traducoes(m)))
+        self.assertEqual(self.traducoes(m)[0], "O porto dorme")
+
+    async def test_servidor_volta_depois_de_cair(self):
+        m, certo = self.musica("Tideline"), self.ajudante.servidor
+        self.ajudante.servidor = "http://127.0.0.1:9"
+        await self.ligar()
+        await self.ate(lambda: self.ajudante._ligado is False)
+        self.ajudante.servidor = certo
+        await self.ate(lambda: all(self.traducoes(m)))

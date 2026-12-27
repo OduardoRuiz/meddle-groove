@@ -9,6 +9,7 @@ PADRAO = {
     "celular": {"volume_minimo": -45.0},
     "biblioteca": {"combinacoes": 5},
     "letra": {"whisper": "", "modelo": "", "agy": ""},
+    "ajudante": {"servidor": "", "chave": ""},
     "reconhecimento": {"ordem": ["biblioteca", "shazam", "letra"]},
 }
 
