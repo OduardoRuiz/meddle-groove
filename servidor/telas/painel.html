@@ -529,7 +529,7 @@ function traduzir(id) {
 function foraDeOrdem(n) { var a = ed.v[n].inicio, b = n ? ed.v[n - 1].inicio : null; return a !== null && b !== null && a < b; }
 function ajustar(id) {
   abre(id, 'tempo'); var falta = MUS[id].letra === 'sem_tempo';
-  return cabeca(MUS[id], falta ? 'Marcar o tempo' : 'Ajustar tempo', falta ? 'Com a música tocando, aperte o botão no começo de cada verso.' : 'Se a letra aparece cedo ou tarde demais, mova tudo de uma vez. Se for um verso só, escolha e marque de novo.') +
+  return cabeca(MUS[id], falta ? 'Marcar o tempo' : 'Ajustar tempo', falta ? 'Dê play na música no seu aparelho de som, perto do celular, e aperte o botão (ou a barra de espaço) no começo de cada verso. Pode marcar desde o primeiro segundo; só não pause a música.' : 'Se a letra aparece cedo ou tarde demais, mova tudo de uma vez. Se for um verso só, escolha e marque de novo.') +
     '<div class="tocador"><div><div class="estado"></div><div class="relogio num"></div></div></div>' +
     (falta ? '' : '<div class="desloca"><h2>A letra toda</h2><div class="passos"><button class="botao" data-ac="move" data-n="-5" aria-label="Meio segundo mais cedo">−0,5 s</button><button class="botao" data-ac="move" data-n="-1" aria-label="Um décimo mais cedo">−0,1 s</button><output></output><button class="botao" data-ac="move" data-n="1" aria-label="Um décimo mais tarde">+0,1 s</button><button class="botao" data-ac="move" data-n="5" aria-label="Meio segundo mais tarde">+0,5 s</button></div></div>') +
     '<h2>Verso por verso</h2><div class="linhas marca">' + ed.v.map(function (x, n) { return '<button class="mv" data-ac="sel" data-n="' + n + '"><span class="num"></span><span class="tx">' + h(x.original) + '</span><span class="fora aviso"></span></button>'; }).join('') + '</div>' +
@@ -538,23 +538,45 @@ function ajustar(id) {
 /* atualiza a tela do tempo sem refazer a página, para o foco e a rolagem ficarem onde estão */
 function pintaTempo() {
   if (!ed || ed.modo !== 'tempo' || !$('.tocador')) return;
-  var pos = posicaoDe(ed.id), toca = pos !== null, ag = -1, faltam = 0, ruim = 0;
+  var pos = posicaoDe(ed.id), toca = pos !== null, ag = -1, faltam = 0, ruim = 0, soltos;
+  if (toca) acertaSoltos(pos);
+  soltos = ed.v.filter(function (x) { return x.hora; }).length;
   ed.v.forEach(function (x, n) { if (x.inicio === null) faltam++; else if (toca && x.inicio <= pos) ag = n; if (foraDeOrdem(n)) ruim++; });
-  $('.tocador .estado').textContent = toca ? 'Tocando agora' : 'Coloque “' + MUS[ed.id].titulo + '” para tocar';
+  $('.tocador .estado').textContent = ouvindoOque(toca);
   $('.tocador').classList.toggle('on', toca); $('.relogio').textContent = toca ? decimo(Math.max(0, pos)) : '–:––';
   document.querySelectorAll('.mv').forEach(function (b, n) {
     var x = ed.v[n]; b.classList.toggle('sel', n === ed.sel); b.classList.toggle('agora', n === ag); b.setAttribute('aria-pressed', n === ed.sel);
-    b.children[0].textContent = x.inicio === null ? '–:––' : decimo(x.inicio); b.children[2].textContent = foraDeOrdem(n) ? 'Antes do verso de cima' : '';
+    b.children[0].textContent = x.hora ? 'marcado' : x.inicio === null ? '–:––' : decimo(x.inicio); b.children[2].textContent = foraDeOrdem(n) ? 'Antes do verso de cima' : '';
   });
   var o = $('.passos output'); if (o) o.textContent = ed.desl ? (Math.abs(ed.desl) / 10).toFixed(1).replace('.', ',') + ' s mais ' + (ed.desl < 0 ? 'cedo' : 'tarde') : 'Sem ajuste';
   var fim = ed.sel >= ed.v.length, bm = $('[data-ac=marca]');
-  bm.textContent = fim ? 'Todos marcados' : 'Marcar verso ' + (ed.sel + 1); bm.disabled = fim || !toca;
+  bm.textContent = fim ? 'Todos marcados' : 'Marcar verso ' + (ed.sel + 1); bm.disabled = fim;
   $('[data-ac=salvaTempo]').disabled = !!(faltam || ruim) || !ed.mudou;
-  $('.dica').textContent = ruim ? 'Acerte a ordem para salvar.' : faltam ? (faltam > 1 ? 'Faltam ' + faltam + ' versos.' : 'Falta 1 verso.') : '';
+  $('.dica').textContent = ruim ? 'Acerte a ordem para salvar.' : soltos ? (soltos > 1 ? soltos + ' versos marcados. ' : '1 verso marcado. ') + 'O tempo aparece quando eu reconhecer a música.' : faltam ? (faltam > 1 ? 'Faltam ' + faltam + ' versos.' : 'Falta 1 verso.') : '';
 }
 setInterval(pintaTempo, 100);
+function ouvindoOque(toca) {
+  var t = '“' + MUS[ed.id].titulo + '”', e = vivo.estado || {};
+  if (toca) return 'Tocando agora';
+  if (vivo.musica && +vivo.musica.id !== ed.id) return 'Está tocando “' + vivo.musica.titulo + '”. Coloque ' + t + ' para tocar.';
+  if (!e.microfone) return 'Ninguém está ouvindo. Abra o app no celular.';
+  if (e.estado === 'espera') return 'Não estou ouvindo música. Coloque ' + t + ' para tocar perto do celular. Se já está tocando, aumente o volume.';
+  if (vivo.musica) return 'Tocando agora';
+  return 'Estou ouvindo. Pode ir marcando enquanto reconheço a música.';
+}
+/* a música leva uns 15 segundos para ser reconhecida. O que foi marcado antes guarda a hora e vira tempo agora */
+function acertaSoltos(pos) {
+  var antes = false;
+  ed.v.forEach(function (x) {
+    if (!x.hora) return; var t = pos - (performance.now() - x.hora) / 1000 * vivo.pos.velocidade; x.hora = 0;
+    if (t < -1.5) antes = true; else x.inicio = Math.round(Math.max(0, t) * 10) / 10;
+  });
+  if (antes) { ed.sel = ed.v.findIndex(function (x) { return x.inicio === null; }); avisa('Alguns versos foram marcados antes de a música começar. Marque esses de novo.'); }
+}
 function marcaVerso() {
-  var pos = posicaoDe(ed.id), x = ed.v[ed.sel], antes = ed.v[ed.sel - 1]; if (pos === null || !x) return;
+  var pos = posicaoDe(ed.id), x = ed.v[ed.sel], antes = ed.v[ed.sel - 1]; if (!x) return;
+  if (pos === null) { x.hora = performance.now(); x.inicio = x.fim = null; if (antes) antes.fim = null; ed.sel++; ed.mudou = true; pintaTempo(); return; }
+  x.hora = 0;
   var velho = x.inicio, novo = Math.round(Math.max(0, pos) * 10) / 10;
   /* o verso de cima termina junto com o começo deste, a não ser que já terminasse antes (um solo no meio) */
   if (antes) antes.fim = velho === null || antes.fim === null ? null : Math.abs(antes.fim - velho) < .02 ? novo : Math.min(antes.fim, novo);
