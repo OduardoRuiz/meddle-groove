@@ -3,6 +3,7 @@
 passo() é chamado a cada segundo. As horas vêm do próprio som, não do relógio, e por isso os testes passam uma música em instantes."""
 import asyncio
 import logging
+import time
 
 from .aprendiz import Trecho
 from .ouvido import BLOCO, MUDO, TAXA, presenca, variacao, volume
@@ -17,6 +18,8 @@ PRESENCA = 0.6       # parte dos 12 s que precisa ter som, para não perguntar p
 SALTO = 2.0          # diferença de posição que só vale depois de confirmada
 PERDEU = 3           # escutas seguidas sem resposta para desistir da música que estava na tela
 DESCONHECIDA = 2     # respostas "não sei" de todos os serviços para mostrar UNKNOWN TRACK
+INSISTIR = 5         # a biblioteca é nossa: se não reconheceu este pedaço, tenta logo o seguinte
+INSISTENCIAS = 6     # quantas vezes, em cada som novo
 CONFERIR = 30        # de quanto em quanto tempo conferir a posição
 TRECHO_MAXIMO = 600  # música muito longa é aprendida em partes, antes de o som sair da memória
 ACABOU = 10          # segundos além da duração conhecida para tirar a música da tela
@@ -32,6 +35,7 @@ class Escuta:
         self._som_desde = None     # começo do som atual, depois da última pausa
         self._calado_desde = None
         self._proxima = 0.0        # hora da próxima pergunta
+        self._insistiu = 0
         self._esquecer()
 
     def _esquecer(self):
@@ -56,7 +60,7 @@ class Escuta:
             if self._som_desde is None or (self._calado_desde is not None and hora - self._calado_desde >= PAUSA):
                 self._som_desde = hora       # faixa nova, ou a mesma depois de uma parada
                 self._proxima = 0.0
-                self._nao_sei = 0
+                self._nao_sei = self._insistiu = 0
                 if self.tocando:
                     self._perdidas = PERDEU - 1   # pode ser outra faixa: basta um "não sei" para tirar a letra da tela
             self._calado_desde = None
@@ -95,8 +99,9 @@ class Escuta:
             return
         if not self.tocando and self.canal.estado["estado"] == "ouvindo":
             self.canal.mudar_estado("procurando", microfone=True)
-        quando, faixa = agora, self._som_desde
+        quando, faixa, relogio = agora, self._som_desde, time.monotonic()
         r = await self.servicos.reconhecer(som)
+        demorou = time.monotonic() - relogio
         if self._som_desde != faixa:
             return  # o som mudou enquanto a resposta vinha
         self._proxima = quando + CONFERIR
@@ -106,6 +111,9 @@ class Escuta:
             self._proxima = min(self._proxima, self.servicos.volta_em)   # falta ouvir quem estava no intervalo entre consultas
         elif self.servicos.todos_responderam or self._devia_saber(som):
             self._ninguem_sabe(quando)
+        if not r and not self.tocando and "biblioteca" in self.servicos.nao_sabem and self._insistiu < INSISTENCIAS:
+            self._insistiu += 1
+            self._proxima = min(self._proxima, quando + INSISTIR + 2 * demorou)   # em máquina lenta, com mais folga
 
     # --- respostas ---
     def _achou(self, r, som):

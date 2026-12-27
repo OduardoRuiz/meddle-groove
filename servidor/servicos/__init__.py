@@ -4,6 +4,7 @@ Um serviço novo é um arquivo nesta pasta com uma classe que tenha:
     nome                       o nome usado na configuração
     async reconhecer(som)      devolve um Resultado, ou None se não souber
     ritmo                      opcional: segundos, no mínimo, entre duas consultas
+    limite                     opcional: segundos para desistir da resposta
     async fechar()             opcional: chamado ao desligar
 """
 import asyncio
@@ -80,7 +81,7 @@ class Servicos:
                 continue
             self._estado[s.nome]["vez"] = self.relogio() + getattr(s, "ritmo", 0)
             try:
-                r = await asyncio.wait_for(s.reconhecer(som), self.limite)
+                r = await asyncio.wait_for(s.reconhecer(som), getattr(s, "limite", self.limite))
             except EmPausa as p:
                 self._muda(s.nome, "pausa", str(p), self.relogio() + p.segundos)
             except Exception as erro:

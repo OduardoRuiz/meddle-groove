@@ -98,7 +98,24 @@ class TesteEscuta(Base):
         self.assertEqual(self.telas[-1], "espera")
         self.assertLess(self.historico()[0][1], 75)
 
-    async def test_som_misterioso_consulta_cada_vez_menos(self):
+    async def test_biblioteca_insiste_sem_incomodar_o_shazam(self):
+        self.montar(lambda t: ("A", t) if t > 4 else None)      # não reconhece a introdução
+        self.servico.nome, self.servico.ritmo = "biblioteca", 0
+        shazam = Gabarito(lambda t: OSError("sem rede"))
+        shazam.nome = "shazam"
+        self.escuta.servicos = Servicos([self.servico, shazam], ["biblioteca", "shazam"], relogio=lambda: self.hora)
+        await self.tocar(musica(24))
+        self.assertEqual((self.telas[-1], len(shazam.horas)), ("tocando", 1))
+
+    async def test_som_misterioso_nao_cansa_a_biblioteca(self):
+        self.montar(lambda t: None)
+        self.servico.nome, self.servico.ritmo = "biblioteca", 0
+        self.escuta.servicos = Servicos([self.servico], ["biblioteca"], relogio=lambda: self.hora)
+        await self.tocar(musica(600))
+        self.assertEqual(self.telas[-1], "desconhecida")
+        self.assertLessEqual(len(self.servico.horas), 13)
+
+    async def test_som_misterioso_consulta_consulta_cada_vez_menos(self):
         self.montar(lambda t: None)
         await self.tocar(musica(900))
         self.assertEqual(self.telas[-1], "desconhecida")

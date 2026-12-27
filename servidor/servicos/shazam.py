@@ -16,7 +16,7 @@ JANELA = 12   # com 15 s ou mais o Shazam não responde; com 12 s exatos, a posi
 class Shazam:
     nome = "shazam"
     ritmo = 30.0         # no máximo uma consulta a cada 30 s
-    precisa = JANELA
+    limite = 8.0         # internet ruim não pode segurar a escuta
 
     def __init__(self, cliente=None):
         self._http = None
