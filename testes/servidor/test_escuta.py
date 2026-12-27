@@ -205,6 +205,46 @@ class TesteEscuta(Base):
             await self.tocar(musica(100), silencio(12))
             self.assertEqual([g.refazer for g in guardados], [troca])
 
+    async def test_ouvir_de_novo_a_mesma_musica(self):
+        self.montar(lambda t: ("A", t))
+        await self.tocar(musica(40))
+        self.assertTrue(self.escuta.ouvir_de_novo())
+        self.assertEqual(self.canal.estado["estado"], "procurando")
+        consultas = len(self.servico.horas)
+        await self.tocar(musica(2))                               # pergunta na hora, com o que já ouviu
+        self.assertEqual((len(self.servico.horas), self.canal.estado["estado"]), (consultas + 1, "tocando"))
+        self.escuta.ouvir_de_novo()                               # apertar várias vezes seguidas não repete
+        self.assertEqual(self.canal.estado["estado"], "tocando")
+        await self.tocar(musica(20), silencio(12))
+        self.assertEqual([h[0] for h in self.historico()], ["A"])
+
+    async def test_ouvir_de_novo_quando_estava_errado_ou_desconhecida(self):
+        certa = []
+        self.montar(lambda t: certa and ("B", t) or ("A", t))
+        aprendidos = []
+        self.escuta.aprendiz = type("G", (), {"aprender": staticmethod(aprendidos.append)})
+        await self.tocar(musica(50))
+        certa.append(1)
+        self.escuta.ouvir_de_novo()
+        await self.tocar(musica(2))
+        self.assertEqual((self.canal.musica["titulo"], aprendidos), ("B", []))       # o nome errado não ensina nada
+        certa.clear()
+        self.montar(lambda t: ("C", t) if certa else None)
+        await self.tocar(musica(200))
+        self.assertEqual(self.canal.estado["estado"], "desconhecida")
+        certa.append(1)
+        self.escuta.ouvir_de_novo()
+        await self.tocar(musica(2))
+        self.assertEqual(self.canal.estado["estado"], "tocando")
+
+    async def test_ouvir_de_novo_sem_som_nem_microfone(self):
+        self.montar(lambda t: None)
+        self.assertFalse(self.escuta.ouvir_de_novo())
+        await self.tocar(silencio(15))
+        self.assertTrue(self.escuta.ouvir_de_novo())
+        await self.tocar(silencio(3))
+        self.assertEqual(self.canal.estado["estado"], "espera")
+
     async def test_aviso_do_dono_vence_se_nada_tocar(self):
         self.montar(lambda t: None)
         id_ = self.banco.achar_ou_criar(Resultado("dono", 0, titulo="A", artista="Banda"))

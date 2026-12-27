@@ -107,6 +107,10 @@ class TesteServidor(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((s["musicas"], s["servicos"][0]["estado"]), (1, "nao_instalado"))
         self.assertEqual((await self.site.get("/capas/..%2fm.db")).status, 404)
 
+    async def test_ouvir_de_novo_so_pela_nossa_pagina(self):
+        self.assertEqual((await self.site.post("/ouvir")).status, 403)
+        self.assertEqual((await self.site.post("/ouvir", headers={"X-Meddle-Groove": "1"})).status, 409)     # aqui não há microfone
+
 
 class TesteServicos(unittest.IsolatedAsyncioTestCase):
     async def test_ordem_falha_e_pausa(self):

@@ -36,6 +36,7 @@ AVISO = 20           # o aviso do dono vale por tantos segundos, se nada tocar
 FALSO = 8            # som mais curto que isso, logo depois do aviso, não era a música
 FALHAS = 2           # vezes, na mesma execução, em que a biblioteca não reconheceu um pedaço que já devia saber: o que ela tem não presta
 BOM = 5              # em dB acima do corte. Só um som assim entra no lugar do antigo
+DE_NOVO = 10         # segundos entre dois pedidos do dono para ouvir de novo, para não cansar o Shazam
 ANTERIOR = 900       # a música anterior só é pista se tocou há menos que isso
 
 
@@ -53,6 +54,8 @@ class Escuta:
         self._calado_desde = None
         self._proxima = 0.0        # hora da próxima pergunta
         self._insistiu = 0
+        self._pedido, self._pedido_em = 0, 0.0     # o dono pediu para ouvir de novo: quantas vezes, e a hora da última
+        self._retomar = None       # (música, histórico, começo do som) do que estava na tela quando ele pediu
         self._aviso = None         # (música, hora): o dono disse que ela começou agora
         self._esquecer()
 
@@ -167,11 +170,13 @@ class Escuta:
             return
         if not self.tocando and self.canal.estado["estado"] == "ouvindo":
             self.canal.mudar_estado("procurando", microfone=True)
-        quando, faixa, relogio = agora, self._som_desde, time.monotonic()
+        quando, faixa, relogio, pedido = agora, self._som_desde, time.monotonic(), self._pedido
         r = await self.servicos.reconhecer(som)
         demorou = time.monotonic() - relogio
         if self._som_desde != faixa:
             return  # o som mudou enquanto a resposta vinha
+        if pedido != self._pedido and not r:
+            return  # o dono pediu para ouvir de novo nesse meio tempo: pergunta outra vez já no próximo passo
         self._proxima = quando + CONFERIR
         if not r and self._misterio:
             self._misterio["perguntas"] += 1
@@ -221,12 +226,33 @@ class Escuta:
         acabou = self._fechar_trecho(comecou)
         self._esquecer()
         comecou = max(comecou, acabou)
+        antes, self._retomar = self._retomar, None
+        mesma = antes and antes[0] == id_ and antes[2] == self._som_desde      # o dono pediu para ouvir de novo, e era ela mesma
         self.tocando = dict(id=id_, marcas=[marca], desde=comecou, pausa=None, dono=False, refazer=False, falhas=int(falhou), serve=bool(r.musica_id),
-                            historico=self.banco.tocou(id_, comecou, 0, r.quem))
+                            historico=antes[1] if mesma else self.banco.tocou(id_, comecou, 0, r.quem))
         mensagem = self.banco.mensagem_musica(id_)
         self.canal.tocar(mensagem, r.posicao, som.comeco, r.velocidade, self.banco.musica(id_)["ajuste"])
         log.info("%s: %s, %s, em %.1f s", r.quem, mensagem["titulo"], mensagem["artista"], r.posicao)
         self._completar(id_, r)
+
+    # --- o dono pede ---
+    def ouvir_de_novo(self):
+        """Esquece o que está na tela e pergunta outra vez, já. Nada é apagado do banco, e o que estava na tela não é aprendido: pode estar errado."""
+        if not self.microfone() or self.ouvido.agora is None:
+            return False
+        agora = self.ouvido.agora
+        if 0 <= agora - self._pedido_em < DE_NOVO:
+            return True
+        self._pedido, self._pedido_em, self._aviso = self._pedido + 1, agora, None
+        if t := self.tocando:
+            self._retomar = t["id"], t["historico"], self._som_desde
+            self._comecar_misterio(t["desde"])
+        self._esquecer()
+        self._proxima, self._insistiu = 0.0, 0
+        self.servicos.adiantar()
+        if self._som_desde is not None:
+            self.canal.mudar_estado("procurando", microfone=True)
+        return True
 
     # --- o dono diz qual é ---
     def comecou(self, id_):

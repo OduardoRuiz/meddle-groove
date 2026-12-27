@@ -48,7 +48,7 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
         self.banco.mudar_sem_nome(self.sem, impressao_id=self.solta, trecho=f"{self.sem}-trecho.wav", situacao="do_dono", som=None, palpite='{"motivo": "teste"}')
         self.trecho = self.pasta / "sem_nome" / f"{self.sem}-trecho.wav"
         self.trecho.write_bytes(b"som")
-        self.painel = Painel(self.banco, self.canal, self.pasta, self.escuta, desfazer=0.3)
+        self.painel = Painel(self.banco, self.canal, self.pasta, self.escuta, desfazer=30)
         self.app = criar(self.banco, self.canal, Servicos([], []), self.pasta / "capas", painel=self.painel)
         self.site = TestClient(TestServer(self.app))
         await self.site.start_server()
@@ -94,6 +94,7 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
 
     # --- apagar ---
     async def test_apagar_e_desfazer(self):
+        self.painel.prazo = 0.3
         antes = self.retrato()
         codigo, r = await self.pede("DELETE", f"/musica/{self.id}")
         self.assertEqual((codigo, self.escuta.esquecidas), (200, [self.id]))
@@ -106,6 +107,7 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((self.pasta / "capas" / "1.jpg").exists())
 
     async def test_apagar_de_vez(self):
+        self.painel.prazo = 0.3
         _, r = await self.pede("DELETE", f"/musica/{self.id}")
         _, s = await self.pede("DELETE", f"/sem_nome/{self.sem}")
         self.assertTrue(self.trecho.exists())
@@ -164,7 +166,6 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
 
     async def test_dois_pedacos_da_mesma_musica(self):
         """Uma parada de 1,5 s dividiu a música. Em qualquer ordem, o segundo pedaço fica 91,5 s depois do primeiro."""
-        self.painel.prazo = 30          # vários pedidos antes de desfazer: com o PC ocupado, 0,3 s não chega
         segundo = self.banco.criar_sem_nome(2091.5, 80, None, self.id)
         imp2 = self.banco.criar_impressao(80)
         self.banco.mudar_sem_nome(segundo, impressao_id=imp2, situacao="do_dono")

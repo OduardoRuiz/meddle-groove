@@ -68,6 +68,11 @@ class Servicos:
         e = self._estado[s.nome]
         return max(e["ate"], e["vez"]) <= self.relogio()
 
+    def adiantar(self):
+        """O dono pediu para ouvir de novo: ninguém espera o intervalo entre consultas. Quem está em pausa ou com defeito continua como está."""
+        for e in self._estado.values():
+            e["vez"] = 0.0
+
     def pronto(self):
         """Há algum serviço que possa ser consultado agora?"""
         return any(self._livre(s) for s in self.lista)

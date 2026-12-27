@@ -128,6 +128,14 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #btTrad:hover, #btTrad:focus { color: var(--text-main); border-color: var(--text-muted); outline: none; }
 #btTrad svg { width: 1.5em; height: 1.5em; margin-right: .8em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
+/* ouvir de novo: só no celular. O desenho é pequeno, a área do toque é de 48px */
+#btOuvir { position: absolute; display: none; width: 48px; height: 48px; padding: 14px; border: 0; background: none; color: var(--text-muted); }
+#btOuvir:focus { outline: none; color: var(--text-main); }
+#btOuvir svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#btOuvir.gira svg { animation: volta .9s ease-in-out; }
+@keyframes volta { to { transform: rotate(360deg); } }
+.celular #btOuvir { display: block; } .f-semsinal #btOuvir { display: none; }
+
 #escuro { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #02070A; opacity: 0; pointer-events: none; transition: opacity 1.2s ease; }
 #moldErro { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: calc(var(--u) * .5) solid var(--status-err); opacity: 0; pointer-events: none; transition: opacity .4s ease; }
 
@@ -276,6 +284,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   <div id="cantoE" class="canto mono">MEDDLE GROOVE</div>
   <div id="cantoD" class="canto mono">SYS: ACTIVE</div>
   <div id="rodape" class="mono"><span></span><i><span class="led"></span>Mic active</i></div>
+  <button id="btOuvir" type="button" aria-label="Ouvir de novo" title="Ouvir de novo"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5"/><path d="M20 3.5v5h-5"/></svg></button>
   <div id="escuro"></div>
   <div id="moldErro"></div>
 </div>
@@ -461,6 +470,10 @@ function medir() {
   e.left = px(L.letra.x); e.top = px(L.letra.y); e.width = px(L.letra.w); e.height = px(L.letra.h);
   var b = $('#btTrad').style;
   b.right = px(dt ? 4 * u : ox + 5 * u); b.top = tv ? px(oy + hb * .785) : 'auto'; b.bottom = tv ? 'auto' : px(dt ? .9 * u : 24 * u);
+  if (!tv) {                                    /* o centro do desenho fica na linha do rodapé */
+    b = $('#btOuvir').style;
+    b.right = px(dt ? W / 2 - 24 : ox + 5 * u - 14); b.bottom = px(Math.max(0, (dt ? 1.75 : 6.9) * u - 24));
+  }
   var s = $('#selo').style;
   s.top = px(L.letra.y - (tv || dt ? 0 : 1 * u)); s.left = px(L.letra.x + ((tv || dt) && modo !== 'semtempo' ? 2 * u : 0));
   cabe($('#dadosG .titulo'), tv ? 45 * u : dt ? 54 * u : 80 * u, (tv || dt ? 6.5 : 14) * u);
@@ -710,6 +723,10 @@ document.addEventListener('visibilitychange', function () { if (!document.hidden
 onda('b', 2.1); onda('a', 0);
 
 $('#btTrad').onclick = trocaTrad;
+$('#btOuvir').onclick = function () {
+  var b = this; b.classList.remove('gira'); void b.offsetWidth; b.classList.add('gira'); b.blur();
+  fetch('/ouvir', { method: 'POST', headers: { 'X-Meddle-Groove': '1' } }).catch(function () {});   /* sem servidor, a tela já mostra NO SIGNAL */
+};
 $('#capa').onclick = function () { if (!L.tv && M && M.curios.length && situacao().fase === 'letra') { espia = !espia; desenha(); } };
 /* TV: clicar no fundo (ou OK) põe em tela cheia e tira a barra do navegador; de novo, sai. O navegador só aceita com um clique. */
 function telaCheia() {

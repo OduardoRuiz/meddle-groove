@@ -6,6 +6,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .canal import em_sse
+from .celular import CABECALHO
 
 TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
@@ -48,6 +49,12 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
             "som_vem_de": escuta.ouvido.fonte if escuta and canal.estado["microfone"] else None,
             "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "sem_nome": {"procurando": conta.get("procurando", 0), "esperando_o_dono": conta.get("do_dono", 0)}, "servicos": lista})
 
+    async def ouvir(pedido):
+        """O botão da tela do celular. Não pede senha: só faz o servidor perguntar de novo."""
+        if CABECALHO not in pedido.headers:        # um site aberto no mesmo navegador não consegue mandar este cabeçalho
+            raise web.HTTPForbidden()
+        return web.Response(status=204 if escuta and escuta.ouvir_de_novo() else 409)
+
     async def ao_desligar(_):
         canal.fechar()
         if celular:
@@ -64,7 +71,8 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
 
     app = web.Application(middlewares=[painel.porteiro] if painel else [])
     app[SINAL] = sinal
-    app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.static("/capas", pasta_capas), web.static("/tela", TELAS)])
+    app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.post("/ouvir", ouvir),
+                    web.static("/capas", pasta_capas), web.static("/tela", TELAS)])
     if celular:
         app.add_routes([web.post("/som", celular.receber)])
     if painel:
