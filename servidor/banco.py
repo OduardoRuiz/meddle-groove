@@ -141,6 +141,11 @@ class Banco:
             return sum(self.c.execute(f"UPDATE musica SET {campo} = ? WHERE id = ? AND {campo} IS NULL", (valor, musica_id)).rowcount
                        for campo, valor in (("capa", capa), ("duracao", duracao), ("capa_url", capa_url)) if valor is not None) > 0
 
+    def trocar_capas(self, capas):
+        """O dono escolheu. capas: {id da música: (arquivo novo, o que está lá agora)}. Só troca se ainda for o que se espera. Devolve os ids que mudaram."""
+        with self.c:
+            return [id_ for id_, (nova, agora) in capas.items() if self.c.execute("UPDATE musica SET capa = ? WHERE id = ? AND capa IS ?", (nova, id_, agora)).rowcount]
+
     def letra_buscada(self, musica_id, quando):
         with self.c:
             self.c.execute("UPDATE musica SET letra_buscada_em = ? WHERE id = ?", (quando, musica_id))

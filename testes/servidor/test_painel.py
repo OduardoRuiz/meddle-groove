@@ -1,5 +1,6 @@
 """O painel: senha, apagar com desfazer, nomes, letra e tradução. Sem internet e sem som."""
 import asyncio
+import base64
 import json
 import tempfile
 import time
@@ -9,7 +10,9 @@ from pathlib import Path
 from aiohttp.test_utils import TestClient, TestServer
 
 from servidor.banco import Banco
+from servidor.busca import Busca
 from servidor.canal import Canal
+from servidor.copias import VOLTA
 from servidor.letras import ler_colado, ler_lrc, sem_remaster
 from servidor.lingua import e_portugues
 from servidor.painel import API, Painel
@@ -91,6 +94,58 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.pede("GET", "/tudo"))[1]["liberado"])
         await self.pede("POST", "/sair")
         self.assertEqual((await self.pede("DELETE", f"/musica/{self.id}"))[0], 401)
+
+    # --- capa ---
+    def com_busca(self, dados=b"\x89PNG\r\n\x1a\nimagem", codigo=200):
+        async def pegar(url, parametros=None):
+            self.pedidos.append((url, parametros))
+            return codigo, dados
+        self.pedidos, self.painel.busca = [], Busca(self.banco, self.canal, self.pasta / "capas", pegar)
+
+    def capas(self):
+        return sorted(a.name for a in (self.pasta / "capas").iterdir())
+
+    async def test_trocar_a_capa_do_disco_e_desfazer(self):
+        self.com_busca()
+        outra = self.banco.criar_musica("Harbour", "The Slow Lanterns")       # ainda sem capa
+        self.canal.tocar(self.banco.mensagem_musica(self.id), 1.0, 0.0)
+        antes = self.retrato()
+        url = "https://is1-ssl.mzstatic.com/a/400x400bb.jpg"
+        codigo, r = await self.pede("POST", "/capa", musicas=[self.id, outra, 999], capa_url=url)
+        novas = [self.banco.musica(i)["capa"] for i in (self.id, outra)]
+        self.assertEqual((codigo, r["musicas"], self.pedidos[0][0]), (200, 2, url.replace("400x400", "1000x1000")))
+        self.assertEqual(self.capas(), sorted(["1.jpg", *novas]))              # uma por música, e a antiga espera o prazo de desfazer
+        self.assertEqual(self.canal.musica["capa"], f"/capas/{novas[0]}")
+        self.assertTrue(all(VOLTA.fullmatch(f"capas/{n}") for n in novas))     # senão, ficaria fora do backup
+        self.painel._varrer()
+        self.assertTrue(set(novas) <= set(self.capas()))
+        self.banco.completar(self.id, capa="auto.jpg")                         # a automática não troca a do dono
+        self.assertEqual(self.banco.musica(self.id)["capa"], novas[0])
+        (self.pasta / "capas" / "1.jpg").write_bytes(b"capa")
+        self.assertEqual((await self.pede("POST", f"/desfazer/{r['desfazer']}"))[0], 200)
+        self.assertEqual((self.retrato(), self.capas()), (antes, ["1.jpg"]))
+
+    async def test_foto_da_capa(self):
+        self.com_busca()
+        jpg = base64.b64encode(b"\xff\xd8\xfffoto").decode()
+        _, r = await self.pede("POST", "/capa", musicas=[self.id], foto=jpg)
+        self.painel._vencer(r["desfazer"])
+        nome = self.banco.musica(self.id)["capa"]
+        self.assertEqual((self.capas(), (self.pasta / "capas" / nome).read_bytes(), self.pedidos), ([nome], b"\xff\xd8\xfffoto", []))
+        self.assertEqual((await self.pede("POST", "/capa", musicas=[self.id], foto=base64.b64encode(b"<svg>").decode()))[0], 400)
+        self.assertEqual((await self.pede("POST", "/capa", musicas=[self.id], foto="não é base64"))[0], 400)
+        codigo, r = await self.pede("POST", "/capa", musicas=[self.id], foto="A" * 2_000_000)
+        self.assertEqual((codigo, r["erro"]), (413, "O arquivo é grande demais."))
+        self.assertEqual((await self.pede("POST", "/capa", musicas=[999], foto=jpg))[0], 404)
+        self.assertEqual(self.capas(), [nome])
+
+    async def test_capa_da_internet(self):
+        self.com_busca(json.dumps({"results": [{"collectionName": "Disco", "artistName": "Banda", "releaseDate": "1974-01-01", "artworkUrl100": "https://a.mzstatic.com/100x100bb.jpg"}, {}]}).encode())
+        _, r = await self.pede("POST", "/procurar_capa", termo="Banda Disco")
+        self.assertEqual(r["achadas"], [{"disco": "Disco", "artista": "Banda", "ano": "1974", "capa_url": "https://a.mzstatic.com/400x400bb.jpg"}])
+        self.assertEqual((await self.pede("POST", "/capa", musicas=[self.id], capa_url="https://outro.exemplo/a.jpg"))[0], 502)     # só do iTunes
+        self.assertEqual((await self.pede("POST", "/capa", musicas=[self.id], capa_url="https://a.mzstatic.com/a.jpg"))[0], 502)     # não é imagem
+        self.assertEqual(self.capas(), ["1.jpg"])
 
     # --- curiosidades ---
     async def test_apagar_curiosidade_e_desfazer(self):

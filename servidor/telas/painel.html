@@ -203,6 +203,9 @@ textarea::placeholder { color: var(--text-muted); }
 #achados .toque { width: 100%; } .semAchar { margin: 12px 0 4px; }
 .amao { padding-top: 10px; } .amao label { display: block; color: var(--text-muted); font-size: 15px; } .amao input { margin-top: 4px; color: var(--text-main); font-size: 16px; }
 .pistas dl { margin-bottom: 30px; } .pistas dt { color: var(--text-muted); font-size: 15px; } .pistas dd { margin: 2px 0 14px; } .pistas .lk { display: inline-block; padding: 8px 0; }
+.capas { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; margin: 14px 0; }
+.capas button { min-width: 0; text-align: left; color: var(--text-muted); font-size: 14px; } .capas .corta { display: block; } .capas .capa { display: block; width: 100%; margin-bottom: 6px; border: 3px solid transparent; border-radius: 8px; } .capas button.on .capa { border-color: var(--amber-led); } .capas button.on { color: var(--text-main); }
+.nova { display: flex; align-items: center; gap: 18px; margin: 18px 0; } .nova .capa { width: 150px; flex: none; }
 .foto { position: relative; margin-top: 12px; cursor: pointer; } .foto input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; } .foto:focus-within { outline: 2px solid var(--amber-led); outline-offset: 2px; }
 #foto { min-height: 24px; margin-top: 6px; } .fimPistas { margin-top: 18px; } .fimPistas ~ .botao { margin-top: 12px; }
 .faixa.conf { grid-template-columns: 30px minmax(0, 1.7fr) 72px 90px minmax(0, 1fr); } .faixa.conf:hover { background: none; }
@@ -458,7 +461,7 @@ function grupoDe(id) { return grupos().filter(function (g) { return g.m.some(fun
 function disco(id) {
   var g = grupoDe(id); if (!g) return discos();
   function e(x) { return '<span class="est ' + x[1] + '">' + x[0] + '</span>'; }
-  return '<a class="volta" href="#/discos">‹ Todos os discos</a><div id="ficha"><span class="capa">' + capa(g.capa) + '</span><div><h1>' + h(g.nome) + '</h1><div class="banda">' + h(g.banda) + '</div><div class="dados">' + (g.ano ? g.ano + ', ' : '') + plural(g.m.length, 'música', 'músicas') + '</div></div></div>' +
+  return '<a class="volta" href="#/discos">‹ Todos os discos</a><div id="ficha"><span class="capa">' + capa(g.capa) + '</span><div><h1>' + h(g.nome) + '</h1><div class="banda">' + h(g.banda) + '</div><div class="dados">' + (g.ano ? g.ano + ', ' : '') + plural(g.m.length, 'música', 'músicas') + '</div>' + (D.liberado && g.m[0].disco ? '<div class="acoes"><a class="botao" href="#/musica/' + g.m[0].id + '/capa">Trocar capa</a></div>' : '') + '</div></div>' +
     '<div class="linhas"><div class="faixa cab"><span></span><span>Música</span><span>Duração</span><span>Letra</span><span>Tradução</span><span>Som guardado</span></div>' + g.m.map(function (m, n) {
       var l = LETRA[m.letra], t = trad(m), o = m.ouvido === null ? ['', ''] : [m.ouvido + '%', ''], cel = [l, t].filter(function (x) { return x[1]; }).map(function (x) { return x[0]; }).join(', ');
       return '<a class="faixa" href="#/musica/' + m.id + '"><span class="num fraco">' + (n + 1) + '</span><span class="corta"><span class="t corta">' + h(m.titulo) + '</span>' + (cel ? '<span class="so-cel aviso">' + cel + '</span>' : '') + '</span><span class="num fraco">' + (m.duracao ? tempo(m.duracao) : '') + '</span>' + e(l) + e(t) + e(o) + '</a>';
@@ -496,7 +499,7 @@ function musica(id) {
   function viz(n, rot) { return !g.m[n] ? '<span></span>' : '<a href="#/musica/' + g.m[n].id + '"><small class="fraco">' + rot + '</small><span class="corta">' + h(g.m[n].titulo) + '</span></a>'; }
   var toques = D.historico.filter(function (t) { return t.musica_id === m.id; });
   return '<a class="volta" href="#/' + (g.m.length > 1 ? 'disco/' + g.m[0].id : 'discos') + '">‹ ' + (g.m.length > 1 ? h(g.nome) : 'Discos') + '</a><div id="ficha" class="som"><span class="capa">' + capa(m.capa) + '</span><div><h1>' + h(m.titulo) + '</h1><div class="banda">' + h(m.artista) + '</div><div class="dados">' + [m.disco && h(m.disco), m.ano, m.duracao && tempo(m.duracao)].filter(Boolean).join(', ') + '</div>' +
-    (D.liberado ? '<div class="acoes"><a class="botao" href="#/musica/' + id + '/nome">Corrigir nome</a><button class="botao" data-ac="querApagar">Apagar música</button></div>' : '') + '</div></div>' +
+    (D.liberado ? '<div class="acoes"><a class="botao" href="#/musica/' + id + '/nome">Corrigir nome</a><a class="botao" href="#/musica/' + id + '/capa">Trocar capa</a><button class="botao" data-ac="querApagar">Apagar música</button></div>' : '') + '</div></div>' +
     (certeza ? '<div class="certeza"><p><strong>Apagar “' + h(m.titulo) + '”?</strong></p><p>Ela sai do histórico e da biblioteca, com a letra, a tradução e o som aprendido. Se tocar de novo, entra como música nova.</p><div class="acoes"><button class="botao perigo" data-ac="apaga">Apagar</button><button class="botao" data-ac="naoApaga">Cancelar</button></div></div>' : '') +
     '<div class="colunas som"><section><h2>Letra</h2>' + bLetra + letra + '</section><div>' + curiosidades(m) + '<section><h2>Quando tocou</h2>' + (toques.length ? '<div class="linhas toques">' + toques.slice(0, 8).map(function (t) { return '<p><span>' + dia(t.inicio) + ', às ' + hora(t.inicio) + '</span><span class="fraco">' + tempo(t.tocou) + (QUEM[t.quem] ? ', ' + QUEM[t.quem].toLowerCase() : '') + '</span></p>'; }).join('') + '</div>' : nada('Não tocou recentemente.', '')) +
     (m.ouvido === null ? '' : '<p class="fraco guardado">A biblioteca já aprendeu ' + m.ouvido + '% do som desta música.</p>') + '</section></div></div><nav class="vizinhas" aria-label="Outras músicas do disco">' + viz(i - 1, '‹ Anterior') + viz(i + 1, 'Próxima ›') + '</nav>';
@@ -640,6 +643,35 @@ function abre(id, modo) {
 function nome(id) {
   abre(id, 'nome');
   return cabeca(MUS[id], 'Corrigir nome', 'O nome que você salvar nunca é trocado pelo automático. Se faltar a letra, ela é procurada de novo com o nome certo.') + '<div class="amao estreito">' + campo('Música', 0, ed.nome[0]) + campo('Banda', 1, ed.nome[1]) + campo('Disco, se souber', 2, ed.nome[2]) + campo('Ano, se souber', 3, ed.nome[3], ' inputmode="numeric"') + '</div>' + barra('salvaNome', 'Salvar nome');
+}
+/* ----- capa: do iTunes ou de uma foto. A foto é cortada em quadrado e diminuída aqui, o que também tira dela o lugar em que foi feita ----- */
+function trocaCapa(id) {
+  abre(id, 'capa'); var m = MUS[id], g = grupoDe(id), n = m.disco ? g.m.length : 1;
+  if (ed.termo === undefined) { ed.termo = m.artista + ' ' + (m.disco || m.titulo); ed.todas = n > 1; achaCapas(); }
+  return cabeca(m, 'Trocar capa', 'A capa que você escolher nunca é trocada pela automática.') +
+    (n > 1 ? '<div class="filtros"><button class="escolha' + (ed.todas ? ' on' : '') + '" data-ac="capaTodas" data-n="1">O disco todo, ' + n + ' músicas</button><button class="escolha' + (ed.todas ? '' : ' on') + '" data-ac="capaTodas" data-n="0">Só esta música</button></div>' : '') +
+    (ed.nova ? '<div class="nova"><span class="capa"><img src="' + h(ed.nova.mostra) + '" alt="Capa escolhida" referrerpolicy="no-referrer"></span><p class="fraco">' + (ed.nova.foto ? 'Sua foto, cortada em quadrado.' : 'Capa do iTunes.') + ' Fica assim quando você salvar.</p></div>' : '') +
+    '<h2>Usar uma foto</h2><p class="fraco">Fotografe a capa de frente, ocupando o quadro.</p><label class="botao foto">Escolher ou tirar foto<input id="fotoCapa" type="file" accept="image/*"></label>' +
+    '<h2 style="margin-top:28px"><label for="achaCapa">Procurar no iTunes</label></h2><input id="achaCapa" class="busca larga" type="search" autocomplete="off" maxlength="100" value="' + h(ed.termo) + '"><button class="botao" data-ac="achaCapas">Procurar</button><div id="capas" role="status">' + capasAchadas() + '</div>' +
+    barra('salvaCapa', 'Salvar capa', !ed.nova);
+}
+function capasAchadas() {
+  if (!ed.achadas) return ed.falhou ? '<p class="fraco">' + h(ed.falhou) + '</p>' : '<p class="fraco">Procurando…</p>';
+  return ed.achadas.length ? '<div class="capas">' + ed.achadas.map(function (c, n) { var on = ed.nova && ed.nova.url === c.capa_url; return '<button data-ac="pegaCapa" data-n="' + n + '"' + (on ? ' class="on"' : '') + ' aria-pressed="' + !!on + '"><span class="capa"><img src="' + h(c.capa_url) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span><span class="corta">' + h(c.disco) + '</span><small class="corta">' + h(c.artista) + (c.ano ? ', ' + h(c.ano) : '') + '</small></button>'; }).join('') + '</div>' : '<p class="fraco">Nenhum disco com esse nome. Tente só a banda, ou use uma foto.</p>';
+}
+function achaCapas() {
+  var meu = ed, vez = ed.vez = (ed.vez || 0) + 1; ed.achadas = null; ed.falhou = ''; if ($('#capas')) $('#capas').innerHTML = capasAchadas();
+  function mostra() { if (ed === meu && $('#capas')) $('#capas').innerHTML = capasAchadas(); }
+  api('POST', '/procurar_capa', { termo: ed.termo }).then(function (r) { if (vez === meu.vez) { meu.achadas = r.achadas; mostra(); } }, function (e) { if (vez !== meu.vez) return; meu.falhou = e.message; mostra(); });
+}
+function leFoto(arquivo) {
+  var meu = ed;
+  createImageBitmap(arquivo).then(function (f) {
+    var l = Math.min(f.width, f.height), t = Math.min(1000, l), c = document.createElement('canvas'), q = .88, url; c.width = c.height = t;
+    c.getContext('2d').drawImage(f, (f.width - l) / 2, (f.height - l) / 2, l, l, 0, 0, t, t);
+    do { url = c.toDataURL('image/jpeg', q); q -= .15; } while (url.length > 900000 && q > .2);
+    if (ed !== meu) return; ed.nova = { foto: url.split(',')[1], mostra: url }; ed.mudou = true; desenha();
+  }).catch(function () { avisa('Não consegui abrir esta foto. Tente uma em JPG ou PNG.'); });
 }
 function barra(ac, t, desligado) { return '<div class="barra"><button class="botao forte" data-ac="' + ac + '"' + (desligado ? ' disabled' : '') + '>' + t + '</button><button class="botao" data-ac="cancela">Cancelar</button></div>'; }
 function revisar(id) {
@@ -847,6 +879,13 @@ var ACOES = {
     api('DELETE', '/musica/' + id + '/curiosidade', { texto: x.texto }).then(function (j) { c.splice(c.indexOf(x), 1); avisa('Curiosidade apagada.', j.desfazer); desenha(); var t = $('#curios h2'); if (t) t.focus({ preventScroll: true }); }).catch(function (e) { b.disabled = false; avisa(e.message); });
   },
   salvaNome: function () { altera('POST', '/musica/' + ed.id + '/nome', { titulo: ed.nome[0], artista: ed.nome[1], disco: ed.nome[2], ano: ed.nome[3] }, 'Nome salvo.', '#/musica/' + ed.id); },
+  capaTodas: function (b) { ed.todas = b.dataset.n === '1'; desenha(); },
+  achaCapas: function () { if (ed.termo.trim()) achaCapas(); },
+  pegaCapa: function (b) { var u = ed.achadas[+b.dataset.n].capa_url; ed.nova = { url: u, mostra: u }; ed.mudou = true; desenha(); window.scrollTo(0, 0); },
+  salvaCapa: function () {
+    var g = grupoDe(ed.id), ids = ed.todas ? g.m.map(function (m) { return m.id; }) : [ed.id];
+    altera('POST', '/capa', ed.nova.foto ? { musicas: ids, foto: ed.nova.foto } : { musicas: ids, capa_url: ed.nova.url }, 'Capa trocada.', ids.length > 1 ? '#/disco/' + ed.id : '#/musica/' + ed.id);
+  },
   tira: function (b) { ed.v.splice(+b.dataset.n, 1); ed.mudou = true; desenha(); },
   cancela: function () { var u = '#/musica/' + ed.id; delete MUS[ed.id]; ed = null; location.hash = u; },
   salvaRev: function () { var s = MUS[ed.id].letra, r = s === 'rascunho', v = ed.v.filter(function (x) { return x.original.trim(); }); salvaLetra(v, r ? 'ok' : s, r ? 'Letra aprovada.' : 'Letra salva.'); },
@@ -889,12 +928,12 @@ var MENU = [
   ['saude', 'Saúde', '<path d="M3 12h4l2.500-7 5 14L17 12h4"/>', 'so-pc'],
   ['mais', 'Mais', '<path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3"/>', 'so-cel']
 ];
-var EDICOES = { nome: nome, revisar: revisar, trocar: trocar, tempo: ajustar, traduzir: traduzir };
+var EDICOES = { nome: nome, capa: trocaCapa, revisar: revisar, trocar: trocar, tempo: ajustar, traduzir: traduzir };
 function desenha(foco) {
   var r = (location.hash || '#/inicio').slice(2).split('/'), a = r[0], id = +r[1];
   if (a === 'musica' && !musicaDe(id)) { a = 'discos'; }
   if (a === 'musica' && !MUS[id]) { var onde = location.hash; api('GET', '/musica/' + id).then(function (m) { MUS[id] = m; if (location.hash === onde) desenha(foco); }).catch(function (e) { avisa(e.message); }); return; }
-  var modo = a === 'musica' && D.liberado && EDICOES[r[2]] && (MUS[id].versos.length || /nome|trocar/.test(r[2])) ? EDICOES[r[2]] : null;
+  var modo = a === 'musica' && D.liberado && EDICOES[r[2]] && (MUS[id].versos.length || /nome|trocar|capa/.test(r[2])) ? EDICOES[r[2]] : null;
   if (modo && ed && ed.rota !== '#/musica/' + id + '/' + r[2]) ed = null;
   if (!modo) ed = null;
   var T = { inicio: inicio, discos: discos, disco: function () { return disco(id); }, musica: function () { return (modo || musica)(id); }, historico: historico, mais: mais, letras: letras, desconhecidas: listaSem, sem: function () { return umaSem(id); }, traducao: traducao, saude: saude };
@@ -926,6 +965,8 @@ document.addEventListener('input', function (e) {
   else if (t.id === 'ponto') { if (som) som.currentTime = +t.value; pintaSom(); }
   else if (t.id === 'colar') { ed.txt = t.value; ed.mudou = true; leColado(); }
   else if (t.id === 'arq') { var a = t.files[0]; if (a) a.text().then(function (x) { recebe(x, a.name); }); }
+  else if (t.id === 'achaCapa') ed.termo = t.value;
+  else if (t.id === 'fotoCapa') { if (t.files[0]) leFoto(t.files[0]); }
   else if (t.id === 'volta') { volta = t.value; relato = ''; previa = null; $('#confere').innerHTML = ''; clearTimeout(esperaVolta); esperaVolta = setTimeout(function () { var v = volta; if (v.trim()) api('POST', '/traducoes', { texto: v }).then(function (r) { if (v === volta && $('#confere')) { previa = r; $('#confere').innerHTML = conferencia(); } }, function (x) { avisa(x.message); }); }, 300); }
   else if (d.m) { if (ed) { ed.nome[+d.m] = t.value; ed.mudou = true; } else aMao[+d.m] = t.value; }
   else if (d.v) { ed.v[+d.v].original = junto; ed.mudou = true; }
@@ -934,6 +975,7 @@ document.addEventListener('input', function (e) {
 document.addEventListener('keydown', function (e) {
   if (e.key === ' ' && $('.tocador') && !e.repeat && !/INPUT|TEXTAREA|BUTTON|^A$/.test(e.target.tagName)) { e.preventDefault(); marcaVerso(); }
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.m) { e.preventDefault(); var b = $('[data-ac=salvaNome], [data-ac=salvaMao]'); if (b) b.click(); }
+  if (e.key === 'Enter' && e.target.id === 'achaCapa') ACOES.achaCapas();
   if (e.key === 'Enter' && e.target.id === 'acha' && $('[data-ac=naNet]')) $('[data-ac=naNet]').click();
 });
 window.addEventListener('beforeunload', function (e) { if (ed && ed.mudou) { e.preventDefault(); e.returnValue = ''; } });

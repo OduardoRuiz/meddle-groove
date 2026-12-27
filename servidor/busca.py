@@ -41,6 +41,11 @@ def _ler(achada):
     return ("instrumental" if achada.get("instrumental") else "sem_letra"), []
 
 
+def tipo_da_imagem(dados):
+    """Pelos primeiros bytes, e não pelo que dizem que é."""
+    return "jpg" if dados[:3] == b"\xff\xd8\xff" else "png" if dados[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
 class Busca:
     def __init__(self, banco, canal, pasta_capas, pegar=pegar, relogio=time.time, intervalo=INTERVALO):
         self.banco, self.canal, self.pasta = banco, canal, Path(pasta_capas)
@@ -87,18 +92,26 @@ class Busca:
         await asyncio.gather(*([tentar("capa", self._capa(musica_id, capa))] if capa else []),
                              *([tentar("letra", self._letra(musica_id))] if letra else []))
 
-    async def _capa(self, musica_id, url):
+    async def baixar_capa(self, url):
+        """(imagem, "jpg" ou "png")"""
         partes = urlsplit(url)
         if partes.scheme != "https" or not (partes.hostname or "").endswith(CAPAS):
             raise ValueError(f"endereço de capa inesperado: {partes.hostname}")
         codigo, dados = await self.pegar(url.replace("400x400", "1000x1000"))
-        tipo = "jpg" if dados[:3] == b"\xff\xd8\xff" else "png" if dados[:8] == b"\x89PNG\r\n\x1a\n" else None
+        tipo = tipo_da_imagem(dados)
         if codigo != 200 or not tipo:
             raise ValueError(f"capa não veio (código {codigo}, {len(dados)} bytes)")
-        nome = f"{musica_id}.{tipo}"
+        return dados, tipo
+
+    def guardar_capa(self, nome, dados):
         parcial = self.pasta / (nome + ".parcial")
         parcial.write_bytes(dados)
         parcial.replace(self.pasta / nome)
+
+    async def _capa(self, musica_id, url):
+        dados, tipo = await self.baixar_capa(url)
+        nome = f"{musica_id}.{tipo}"
+        self.guardar_capa(nome, dados)
         return self.banco.completar(musica_id, capa=nome)
 
     async def _letra(self, musica_id):
@@ -156,6 +169,14 @@ class Busca:
                                 "ano": int(ano) if ano.isdigit() else None,
                                 "duracao": c["trackTimeMillis"] / 1000 if c.get("trackTimeMillis") else None, "capa_url": url and url.replace("100x100", "400x400")})
         return achadas
+
+    async def capas(self, termo):
+        """Até 12 discos do iTunes com esse nome, para o dono escolher a capa."""
+        codigo, dados = await self._pegar("itunes", ITUNES, {"term": termo, "entity": "album", "limit": "12", "country": "BR"})
+        if codigo != 200:
+            raise OSError(f"iTunes respondeu {codigo}")
+        return [{"disco": c.get("collectionName") or "", "artista": c.get("artistName") or "", "ano": (c.get("releaseDate") or "")[:4], "capa_url": c["artworkUrl100"].replace("100x100", "400x400")}
+                for c in json.loads(dados).get("results", []) if c.get("artworkUrl100")]
 
     async def capa_de(self, titulo, artista):
         """(endereço da capa, disco, ano) no iTunes. Tudo None se ele não tiver exatamente esta música."""

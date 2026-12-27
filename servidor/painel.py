@@ -2,6 +2,7 @@
 
 Cada alteração devolve um número em "desfazer", que vale por um minuto. O arquivo do que foi apagado (capa, trecho) só some depois disso."""
 import asyncio
+import base64
 import hashlib
 import itertools
 import json
@@ -14,6 +15,7 @@ from pathlib import Path
 from aiohttp import web
 
 from . import tradutor
+from .busca import tipo_da_imagem
 from .conferir import posicao_inicial
 from .letras import calcular_fins, ler_colado, sem_remaster
 from .senha import MINIMO, Senha
@@ -74,10 +76,12 @@ class Painel:
 
     def _varrer(self):
         """O servidor desligou antes de apagar um arquivo cujo dono já não existe."""
-        for pasta, tabela, forma in (("capas", "musica", r"(\d+)\.(jpg|png)"), ("sem_nome", "sem_nome", r"(\d+)-trecho\.wav")):
-            for a in (self.dados / pasta).glob("*"):
-                if (n := re.fullmatch(forma, a.name)) and not self.banco._um(f"SELECT 1 FROM {tabela} WHERE id = ?", int(n[1])):
-                    a.unlink()
+        for a in (self.dados / "capas").glob("*"):
+            if re.fullmatch(r"\d+(-\d+)?\.(jpg|png)", a.name) and not self.banco._um("SELECT 1 FROM musica WHERE capa = ?1 UNION SELECT 1 FROM disco WHERE capa = ?1", a.name):
+                a.unlink()
+        for a in (self.dados / "sem_nome").glob("*"):
+            if (n := re.fullmatch(r"(\d+)-trecho\.wav", a.name)) and not self.banco._um("SELECT 1 FROM sem_nome WHERE id = ?", int(n[1])):
+                a.unlink()
 
     # --- quem pode ---
     @web.middleware
@@ -91,6 +95,8 @@ class Painel:
                 return web.json_response({"erro": "Entre com a senha para alterar."}, status=401)
         try:
             return await handler(pedido)
+        except web.HTTPRequestEntityTooLarge:
+            return web.json_response({"erro": "O arquivo é grande demais."}, status=413)
         except Recusa as r:
             return web.json_response({"erro": str(r)}, status=r.codigo)
         except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, KeyError, TypeError, ValueError) as erro:
@@ -242,6 +248,52 @@ class Painel:
             self.escuta.esquecer_musica(m["id"])
         log.info("o dono apagou a música %d: %s, %s", m["id"], m["titulo"], m["artista"])
         return web.json_response({"desfazer": self._pode_desfazer(lambda: self.banco.devolver(foto), lambda: self._sumir("capas", m["capa"]))})
+
+    async def procurar_capa(self, pedido):
+        termo = _texto(await pedido.json(), "termo", maximo=100)
+        if not termo or not self.busca:
+            return web.json_response({"achadas": []})
+        try:
+            return web.json_response({"achadas": await self.busca.capas(termo)})
+        except Exception as erro:
+            log.warning("procura de capa: %r", erro)
+            raise Recusa("A busca na internet falhou. Tente de novo ou envie uma foto.", 502)
+
+    async def trocar_capa(self, pedido):
+        """musicas: ids. E capa_url (do iTunes) ou foto (base64). Um arquivo por música, com nome novo: apagar uma não tira a capa das outras,
+        e as telas percebem a troca."""
+        d = await pedido.json()
+        ids = {int(i) for i in d["musicas"]}
+        if not any(map(self.banco.musica, ids)):
+            raise Recusa("Esta música não existe mais.", 404)
+        if d.get("foto"):
+            dados = base64.b64decode(d["foto"], validate=True)
+            if not (tipo := tipo_da_imagem(dados)):
+                raise Recusa("Este arquivo não é uma foto que eu conheça. Use JPG ou PNG.")
+        else:
+            try:
+                dados, tipo = await self.busca.baixar_capa(d["capa_url"])
+            except Exception as erro:
+                log.warning("capa escolhida pelo dono: %r", erro)
+                raise Recusa("Não consegui baixar esta capa. Tente de novo ou escolha outra.", 502)
+        agora = time.time_ns() // 1_000_000
+        novas = {i: (f"{i}-{agora}.{tipo}", m["capa"]) for i in ids if (m := self.banco.musica(i))}      # só agora: baixar demora
+        for nova, _ in novas.values():
+            self.busca.guardar_capa(nova, dados)
+        mudaram = self.banco.trocar_capas(novas)
+        for id_ in novas:
+            self._avisar(id_) if id_ in mudaram else self._sumir("capas", novas[id_][0])
+        if not mudaram:
+            raise Recusa("Esta música não existe mais.", 404)
+
+        def volta():
+            voltaram = self.banco.trocar_capas({i: (novas[i][1], novas[i][0]) for i in mudaram})
+            if not voltaram:
+                raise Recusa("A capa mudou de novo depois disso.", 409)
+            for i in voltaram:
+                self._sumir("capas", novas[i][0])
+                self._avisar(i)
+        return web.json_response({"musicas": len(mudaram), "desfazer": self._pode_desfazer(volta, lambda: [self._sumir("capas", novas[i][1]) for i in mudaram])})
 
     async def comecou(self, pedido):
         """O dono apertou o botão junto com o play: o relógio anda mesmo que ninguém reconheça a música."""
@@ -482,4 +534,4 @@ class Painel:
                 web.delete(API + r"/musica/{id:\d+}/curiosidade", self.apagar_curiosidade), web.post(API + r"/musica/{id:\d+}/ler", self.ler_letra),
                 web.post(API + r"/musica/{id:\d+}/letra", self.salvar_letra), web.post(API + r"/musica/{id:\d+}/traducao", self.traduzir_a_mao),
                 web.post(API + r"/sem_nome/{id:\d+}/nome", self.dar_nome), web.delete(API + r"/sem_nome/{id:\d+}", self.apagar_sem_nome),
-                web.post(f"{API}/procurar", self.procurar), web.post(f"{API}/traducoes", self.receber_traducao)]
+                web.post(f"{API}/procurar", self.procurar), web.post(f"{API}/procurar_capa", self.procurar_capa), web.post(f"{API}/capa", self.trocar_capa), web.post(f"{API}/traducoes", self.receber_traducao)]
