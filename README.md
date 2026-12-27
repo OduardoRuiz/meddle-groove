@@ -3,7 +3,7 @@
 Um aparelho para a sala que escuta a música tocando no ambiente (vitrola, CD, caixa Bluetooth) e mostra capa, artista e a letra no tempo certo,
 verso a verso, com tradução.
 
-> **Em construção.** O servidor, o app do celular, a tela e o painel já funcionam, com o servidor numa TV Box. O botão que abre a tela na TV LG está pronto. Falta a prova de uso longo.
+> **Em construção.** O servidor, o app do celular, a tela e o painel já funcionam, com o servidor numa TV Box, música de vinil e a tela aberta na TV LG por um botão. Falta a prova de uso longo.
 
 ## A ideia
 1. Um microfone ouve uns 10 segundos.
@@ -21,7 +21,7 @@ Roda numa TV Box antiga reaproveitada: processador ARM de 32 bits, 1 GB de memó
 | Shazam, 20 músicas com eco e ruído | 16 reconhecidas, nenhuma errada |
 | Transcrição do canto (Whisper) com busca | 11 de 20: serve de reserva |
 
-São amostras pequenas, e a vitrola de verdade ainda não foi testada. Para chegar à velocidade da TV Box foi preciso adaptar o Olaf a 32 bits e à
+São amostras pequenas. Com um vinil de verdade, 7 faixas seguidas foram reconhecidas, com o disco girando até 6,8% mais rápido que o normal. Para chegar à velocidade da TV Box foi preciso adaptar o Olaf a 32 bits e à
 leitura lenta do cartão: ver `testes/olaf_caixa`.
 
 ## Rodar o que já existe
