@@ -1,7 +1,7 @@
 """Deixa o servidor e o ajudante ligados neste computador, sem janela, e religa o que cair.
 
     pythonw utilidades/ligar.py servidor ajudante     os dois
-    pythonw utilidades/ligar.py ajudante              só o do Gemini, quando o servidor mora em outro aparelho
+    pythonw utilidades/ligar.py ajudante backups      quando o servidor mora na TV Box: o do Gemini e a cópia dos backups dela
 
 Para ligar com o Windows, um atalho desta linha na pasta Inicializar (Win+R, shell:startup). O que eles dizem fica em dados/registro-pc.
 Para desligar: python utilidades/ligar.py parar"""
@@ -13,7 +13,8 @@ import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-PROGRAMAS = {"servidor": ["-m", "servidor"], "ajudante": ["-X", "utf8", "-m", "servidor.ajudante"]}
+PROGRAMAS = {"servidor": ["-m", "servidor"], "ajudante": ["-X", "utf8", "-m", "servidor.ajudante"],
+             "backups": ["-X", "utf8", "utilidades/copiar_backups.py"]}
 PORTA = 8798                 # só neste computador: garante um de cada vez, e é por ela que chega o pedido de parar
 ESPERA = (5, 15, 60)         # segundos antes de religar, a cada queda seguida
 FIRME = 300                  # ligado por este tempo: a próxima queda conta como a primeira
