@@ -37,7 +37,7 @@ def main():
         (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])) if "letra" in c["reconhecimento"]["ordem"] else (None, None)))
     celular = Celular(ouvido)
     microfone = Microfone(ouvido, c["microfone"]["nome"], calado=lambda: celular.manda)
-    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: celular.manda or microfone.ligado, busca, aprendiz, descobridor)
+    escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: celular.manda or microfone.ligado, busca, aprendiz, descobridor, c["celular"]["volume_minimo"])
     tarefas = [escuta.rodar, *([microfone.rodar] if c["microfone"]["ligado"] else []), *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])]
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,

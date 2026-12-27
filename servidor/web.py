@@ -41,6 +41,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         return web.json_response({
             "ligado_ha": round(time.time() - ligado_em), "telas": canal.telas, "estado": canal.estado["estado"],
             "microfone": canal.estado["microfone"], "volume": escuta.volume() if escuta else None,
+            "corte": round(escuta.volume_minimo) if escuta else None,
             "som_vem_de": escuta.ouvido.fonte if escuta and canal.estado["microfone"] else None,
             "musicas": banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], "sem_nome": {"procurando": conta.get("procurando", 0), "esperando_o_dono": conta.get("do_dono", 0)}, "servicos": lista})
 

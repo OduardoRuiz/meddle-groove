@@ -4,6 +4,7 @@ passo() é chamado a cada segundo. As horas vêm do próprio som, não do relóg
 import asyncio
 import logging
 import time
+from collections import deque
 
 from .aprendiz import Trecho
 from .ouvido import BLOCO, MUDO, TAXA, presenca, variacao, volume
@@ -26,16 +27,22 @@ ACABOU = 10          # segundos além da duração conhecida para tirar a músic
 ESPERA_MAXIMA = 300  # som que ninguém conhece: as consultas vão rareando até este intervalo
 MISTERIO = 60        # segundos que um som desconhecido precisa tocar para ser guardado sem nome
 PAUSA_MISTERIO = 2.5 # silêncio que separa dois sons desconhecidos: música também tem parada de 1,5 s no meio
+CHAO = 600           # segundos em que se procura o momento mais quieto: é o ruído da sala, como o do ventilador
+ACIMA_DO_CHAO = 3    # em dB. Mais alto que isso acima do ruído da sala já é som
+PARADO = 1.5         # som baixo que varia menos que isso, em dB, por 16 s é ruído da sala. A parte calma de uma música oscila mais
+CORTE_MENOR = -45.0  # numa sala muito quieta, não descer mais que isso
 ANTERIOR = 900       # a música anterior só é pista se tocou há menos que isso
 
 
 class Escuta:
-    def __init__(self, ouvido, servicos, banco, canal, volume_minimo=-45.0, microfone=lambda: True, busca=None, aprendiz=None, descobridor=None):
+    def __init__(self, ouvido, servicos, banco, canal, volume_minimo=-45.0, microfone=lambda: True, busca=None, aprendiz=None, descobridor=None, volume_celular=None):
         self.ouvido, self.servicos, self.banco, self.canal = ouvido, servicos, banco, canal
-        self.volume_minimo, self.microfone, self.busca = volume_minimo, microfone, busca
+        self.microfone, self.busca = microfone, busca
+        self._minimos = {"computador": volume_minimo, "celular": volume_minimo if volume_celular is None else volume_celular}
         self.aprendiz, self.descobridor = aprendiz, descobridor
         self._misterio = None      # som ainda sem dono: desde (hora), perguntas (sem resposta), shazam (se ele respondeu) e guardado
         self._anterior = (None, 0.0)   # última música reconhecida e até quando tocou
+        self._quietos, self._de_quem = deque(), None   # (hora, volume) de cada 2 s, e de que microfone
         self._visto = None         # hora até onde o som já foi olhado
         self._som_desde = None     # começo do som atual, depois da última pausa
         self._calado_desde = None
@@ -49,9 +56,37 @@ class Escuta:
         self._salto = None
 
     # --- som e silêncio ---
+    @property
+    def volume_minimo(self):
+        """O corte entre silêncio e som. Desce sozinho quando a sala fica mais quieta, e nunca passa do que está na configuração,
+        para uma hora de música sem pausa não ser confundida com ruído da sala."""
+        teto = self._teto()
+        if not self._quietos or self._de_quem != self.ouvido.fonte:
+            return teto
+        return min(teto, max(CORTE_MENOR, min(v for _, v in self._quietos) + ACIMA_DO_CHAO))
+
+    def _teto(self):
+        return self._minimos.get(self.ouvido.fonte, self._minimos["computador"])
+
+    def _medir_a_sala(self, agora):
+        if self._de_quem != self.ouvido.fonte or (self._quietos and agora < self._quietos[-1][0]):
+            self._quietos.clear()
+            self._de_quem = self.ouvido.fonte
+        if not self._quietos or agora - self._quietos[-1][0] >= 1.9:
+            som = self.ouvido.ultimos(2).amostras
+            if len(som) == 2 * TAXA:
+                self._quietos.append((agora, volume(som)))
+                ultimos = [v for _, v in self._quietos][-8:]
+                if len(ultimos) == 8 and max(ultimos) - min(ultimos) <= PARADO and max(ultimos) < self._teto():
+                    while len(self._quietos) > 8:      # ligaram o ventilador: o silêncio de antes não vale mais
+                        self._quietos.popleft()
+        while self._quietos and agora - self._quietos[0][0] > CHAO:
+            self._quietos.popleft()
+
     def _olhar(self):
         """Mede o volume do que chegou desde a última vez, em pedaços de 0,1 s."""
         agora = self.ouvido.agora
+        self._medir_a_sala(agora)
         novo = agora - self._visto if self._visto is not None else 0.0
         if self._visto is None or novo < 0 or novo > 20:  # começou agora ou houve falha no som
             self._fechar_misterio(self._visto or 0.0)

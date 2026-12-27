@@ -6,6 +6,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 PADRAO = {
     "servidor": {"endereco": "127.0.0.1", "porta": 8770, "dados": "dados"},
     "microfone": {"ligado": True, "nome": "", "volume_minimo": -45.0},
+    "celular": {"volume_minimo": -45.0},
     "biblioteca": {"combinacoes": 5},
     "letra": {"whisper": "", "modelo": "", "agy": ""},
     "reconhecimento": {"ordem": ["biblioteca", "shazam", "letra"]},

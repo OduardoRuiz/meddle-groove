@@ -37,12 +37,18 @@
     if (n === atual) return; atual = n;
     [].forEach.call($('letra').children, function (p, i) { p.classList.toggle('agora', i === n); if (i === n) p.scrollIntoView({ block: 'center' }); });
   }, 100);
-  var canal = new EventSource('/eventos');
-  canal.onmessage = function (e) {
+  function ligar() {
+    var canal = new EventSource('/eventos');
+    canal.onmessage = recebe;
+    // queda de rede o navegador religa sozinho; se o servidor responder com erro, ele desiste de vez, e aí é com a gente
+    canal.onerror = function () { if (canal.readyState === EventSource.CLOSED) setTimeout(ligar, 3000); };
+  }
+  function recebe(e) {
     var m = JSON.parse(e.data); vivo = Date.now();
     if (m.tipo === 'estado') { estado = m; mostra(); }
     if (m.tipo === 'musica') { musica = m; mostra(); }
     if (m.tipo === 'posicao') { m.chegou = performance.now(); pos = m; }
-  };
+  }
+  ligar();
 </script>
 </html>

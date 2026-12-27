@@ -10,6 +10,9 @@ ligado = true
 nome = ""                # vazio usa o microfone padrão. Ou um pedaço do nome dele
 volume_minimo = -45.0    # em dB. Abaixo disso é silêncio. O volume de agora aparece em /saude
 
+[celular]                # o microfone do app
+volume_minimo = -45.0    # como o de cima, para este aparelho. Acima de -45 vira o teto: o servidor mede o ruído da sala e desce sozinho
+
 [biblioteca]
 combinacoes = 5          # 2 na TV Box: consulta bem mais rápida e quase igual
 

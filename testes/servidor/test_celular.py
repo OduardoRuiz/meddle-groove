@@ -17,6 +17,7 @@ from servidor import config
 from servidor.banco import Banco
 from servidor.canal import Canal
 from servidor.celular import CABECALHO, Celular
+from servidor.escuta import Escuta
 from servidor.ouvido import BLOCO, TAXA, Microfone, Ouvido
 from servidor.servicos import Servicos
 from servidor.web import criar
@@ -57,6 +58,31 @@ class TesteRedeEngasgada(unittest.TestCase):
         o = self.ouvir((0, 60, None))
         o.receber(np.zeros(BLOCO, np.float32), 1060.1)
         self.assertEqual((len(o.ultimos(900).amostras), o.fonte), (BLOCO, "computador"))
+
+
+class TesteVolume(unittest.TestCase):
+    def test_cada_microfone_tem_o_seu_corte(self):
+        o = Ouvido()
+        e = Escuta(o, None, None, None, -45.0, volume_celular=-38.0)
+        cortes = []
+        for fonte in (None, "celular", "computador"):
+            if fonte:
+                o.receber(np.zeros(BLOCO, np.float32), 1000, fonte)
+            cortes.append(e.volume_minimo)
+        self.assertEqual(cortes, [-45.0, -38.0, -45.0])
+
+    def test_o_corte_acompanha_o_ventilador(self):
+        """(volume da sala, segundos) e o corte esperado no fim de cada parte. O teto é -39."""
+        o = Ouvido()
+        e = Escuta(o, None, None, None, -45.0, volume_celular=-39.0)
+        g, hora = np.random.default_rng(3), 1000.0
+        for nivel, segundos, corte in ((-32, 60, -39), (-42, 20, -39), (-32, 60, -39), (-57, 10, -45), (-33, 300, -45), (-42, 20, -39), (-57, 4, -45), (-33, 60, -45)):
+            for _ in range(segundos):
+                for bloco in np.split(g.standard_normal(TAXA).astype(np.float32) * 10 ** (nivel / 20), 10):
+                    hora += 0.1
+                    o.receber(bloco, hora, "celular", contado=True)
+                e._medir_a_sala(o.agora)
+            self.assertAlmostEqual(e.volume_minimo, corte, delta=0.3)
 
 
 class TesteCelular(unittest.IsolatedAsyncioTestCase):
