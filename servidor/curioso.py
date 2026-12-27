@@ -21,6 +21,7 @@ from aiohttp.resolver import ThreadedResolver
 log = logging.getLogger(__name__)
 PAGINAS, POR_PAGINA, TUDO = 6, 5000, 20000     # letras. O Windows só aceita 32 mil numa chamada de programa
 QUANTAS, TAMANHO = 5, 240                      # 240 letras cabem nas 3 linhas da TV
+QUEM = "leitor-de-curiosidades/0.1"
 MAIOR = 3_000_000                              # bytes de uma página
 COMECO = "Responda direto aqui com o resultado final. Não crie plano, arquivo nem peça aprovação.\n"
 BUSCA = COMECO + """Use só a sua ferramenta de busca na internet, quantas buscas precisar. Não rode comandos nem abra arquivos: isso está bloqueado.
@@ -122,14 +123,18 @@ def texto_da_pagina(html):
     return "\n".join(x for x in linhas if len(x) > 40)       # menu e botão são linhas curtas
 
 
-async def abrir(sessao, url, identificado=False):
-    """(endereço final, texto), seguindo os redirecionamentos um a um."""
+def _wikipedia(url):
+    return ("." + (urlsplit(url).hostname or "")).endswith(".wikipedia.org")
+
+
+async def abrir(sessao, url, contato=""):
+    """(endereço final, texto), seguindo os redirecionamentos um a um. O contato do dono só vai para a Wikipedia, que exige."""
     for _ in range(6):
         if not _serve(url):
             raise OSError("endereço que não serve")
-        if not identificado and urlsplit(url).hostname.endswith("wikipedia.org"):
+        if _wikipedia(url) and not contato:
             raise OSError("a Wikipedia só atende quem se identifica: falta o contato na configuração")
-        async with sessao.get(url, allow_redirects=False) as r:
+        async with sessao.get(url, allow_redirects=False, headers={"User-Agent": f"{QUEM} ({contato})" if _wikipedia(url) else QUEM}) as r:
             if r.status in (301, 302, 303, 307, 308) and "Location" in r.headers:
                 url = urljoin(url, r.headers["Location"])
                 continue
@@ -152,10 +157,9 @@ async def abrir(sessao, url, identificado=False):
 
 
 async def abrir_todas(links, contato=""):
-    quem = "leitor-de-curiosidades/0.1" + (f" ({contato})" if contato else "")
     async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(resolver=_SoInternet()), timeout=aiohttp.ClientTimeout(total=15),
-                                     headers={"User-Agent": quem, "Accept-Language": "en,pt;q=0.8"}) as sessao:
-        voltas = await asyncio.gather(*(abrir(sessao, u, bool(contato)) for u in links), return_exceptions=True)
+                                     headers={"Accept-Language": "en,pt;q=0.8"}) as sessao:
+        voltas = await asyncio.gather(*(abrir(sessao, u, contato) for u in links), return_exceptions=True)
     paginas = {}
     for u, v in zip(links, voltas):
         if isinstance(v, BaseException):
@@ -201,7 +205,7 @@ def em_volta(texto, prova, cabe=900):
 
 def fonte(url):
     host = re.sub(r"^(www|m|en\.m)\.", "", urlsplit(url).hostname or "")
-    return "Wikipedia" if host.endswith("wikipedia.org") else host
+    return "Wikipedia" if _wikipedia(url) else host
 
 
 def conferir(escritas, paginas):

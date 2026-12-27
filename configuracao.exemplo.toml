@@ -24,7 +24,7 @@ agy = ""                 # o programa do Gemini que pesquisa na internet
 [ajudante]               # só no PC que tem o agy, para traduzir e achar curiosidades: python -m servidor.ajudante
 servidor = ""            # vazio: o servidor é este mesmo computador. Na TV Box: "http://IP-DA-CAIXA:8770"
 chave = ""               # arquivo com a cópia da chave que o servidor criou. Vazio: dados/chave-do-ajudante.txt
-contato = ""             # página ou e-mail que vai para os sites consultados. A Wikipedia só atende quem se identifica; vazio, ela fica de fora
+contato = ""             # página ou e-mail, mandado só para a Wikipedia: ela não atende programa sem contato. Vazio, ela fica de fora
 
 [reconhecimento]
 # Quem é consultado, e em que ordem. Tirar um nome da lista desliga aquele serviço.

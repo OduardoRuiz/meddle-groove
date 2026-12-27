@@ -299,6 +299,34 @@ class TestePaginas(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(OSError, "contato"):
             await curioso.abrir(None, "https://en.wikipedia.org/wiki/Tideline")
 
+    async def test_contato_so_vai_para_a_wikipedia(self):
+        mandados = []
+
+        class Resposta:
+            def __init__(self, url):
+                self.status, self.headers = (200, {}) if "tideline" in url else (302, {"Location": DEPOIS[url]})
+                self.content_type, self.charset, self.content = "text/html", "utf8", self
+
+            def raise_for_status(self):
+                pass
+
+            async def iter_chunked(self, _):
+                yield b"<p>x</p>"
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+        class Sessao:
+            def get(self, url, allow_redirects, headers):
+                mandados.append((url, headers["User-Agent"]))
+                return Resposta(url)
+        DEPOIS = {"https://busca.exemplo/a": "https://en.wikipedia.org/wiki/b", "https://en.wikipedia.org/wiki/b": "https://xwikipedia.org/tideline"}
+        await curioso.abrir(Sessao(), "https://busca.exemplo/a", "https://dono.exemplo")
+        self.assertEqual([("dono.exemplo" in quem) for _, quem in mandados], [False, True, False])
+
     def test_texto_da_pagina(self):
         html = """<html><head><style>p{}</style><script>var a = "isto é programa e não pode aparecer na leitura";</script></head><body><nav><a>um menu comprido que
             não interessa a ninguém nesta página</a></nav><p>The singer wrote <b>it</b> on a ferry[12] during a &quot;storm&quot; in 1998.</p><p>curto</p></body></html>"""
