@@ -108,7 +108,9 @@ As fontes ficam **no nosso servidor**, não no Google Fonts: a tela precisa abri
 ```
 - Verso atual: 26 a 30px (uns 20px lado a lado). Outros: 19 a 21px. Rótulos: 12px ou mais.
 - O botão de tradução oferece os dois formatos também no celular [Decidido 26/12/2026].
-- Tocar na capa abre as curiosidades. Nas partes sem letra, a capa cresce e elas aparecem embaixo dela. Não há faixa fixa como na TV [Decidido 26/12/2026].
+- **Capa grande com o nome da música** (antes e depois da letra, ou música sem letra): tocar em qualquer lugar mostra as curiosidades, uma por toque. Depois
+  da última, volta o nome [Decidido 27/12/2026]. Na TV, o clique continua sendo a tela cheia.
+- Com a letra passando, tocar na capa abre as curiosidades. Nas partes sem letra, a capa cresce e elas aparecem embaixo dela. Não há faixa fixa como na TV [Decidido 26/12/2026].
 - A moldura do chassi some ou fica bem fina: a largura é da letra.
 - **Ouvir de novo** [Decidido 27/12/2026]: só a setinha ↻, de 20px, com área de toque de 48px. Em pé, no canto de baixo à direita; deitado, no rodapé,
   logo depois de MIC ACTIVE, com 16px (solto no meio quebrava o desenho).
