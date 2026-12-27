@@ -18,7 +18,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
     ligado_em = time.time()
 
     async def inicio(_):
-        return web.FileResponse(TELAS / "provisoria.html", headers={"Cache-Control": "no-cache"})
+        return web.FileResponse(TELAS / "index.html", headers={"Cache-Control": "no-cache"})
 
     async def eventos(pedido):
         resposta = web.StreamResponse(headers={"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store"})
@@ -61,7 +61,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
 
     app = web.Application()
     app[SINAL] = sinal
-    app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.static("/capas", pasta_capas)])
+    app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.static("/capas", pasta_capas), web.static("/tela", TELAS)])
     if celular:
         app.add_routes([web.post("/som", celular.receber)])
     app.on_shutdown.append(ao_desligar)

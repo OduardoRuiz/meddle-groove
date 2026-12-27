@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark"><!-- já é escura: sem isto, o modo escuro do celular mexe nas cores -->
+<title>Meddle Groove</title>
+<link rel="icon" href="data:,">
+<!--
+  As telas do celular e da TV. O desenho é o de previa/index.html, aprovado pelo dono; as regras estão no STYLE.md.
+  Os dados chegam por /eventos (STYLE.md, seção 12). Para ver sem música tocando: python testes/tela/simula.py
+
+  Piso: Chromium 68 (webOS 5, 2020). Não usar inset, gap em flex, clamp(), min()/max(), aspect-ratio, ?. nem ??.
+  Endereço:  ?tela=tv|celular   ?trad=baixo|lado   ?anima=1
+-->
+<style>
+@font-face { font-family: 'Fredoka'; font-weight: 300 700; src: url(/tela/fontes/fredoka.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 100 700; src: url(/tela/fontes/plex-sans.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; src: url(/tela/fontes/plex-mono-400.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; src: url(/tela/fontes/plex-mono-600.woff2) format('woff2'); }
+
+:root {
+  --crt-bg: #081C21; --crt-bg-mid: #0D2C33; --crt-grid: #1E4D57;
+  --text-main: #F0E8D5; --text-muted: #8FB1B8; --text-dim: #959D94;
+  --ping-teal: #43B8AC; --amber-led: #E89238; --terracotta: #C85A32;
+  --status-ok: #6E9E75; --status-err: #A83B32; --err-text: #E0776B;
+  --chassis-blue: #1B3B48; --vu-paper: #E6D3A3; --bakelite: #1F1E1C;
+  --u: 10px;                       /* 1% da largura útil; o script calcula */
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #050F14; color: var(--text-main); }
+body { font-family: 'IBM Plex Sans', sans-serif; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+#palco, #fundo { position: fixed; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; }
+#palco { opacity: 0; }
+.pronto #palco { opacity: 1; }
+#fundo {
+  background:
+    url(/tela/grao.png),
+    radial-gradient(ellipse 62% 78% at 0% 0%, rgba(24,82,94,.62), rgba(13,44,51,.30) 45%, rgba(5,15,20,0) 100%),
+    radial-gradient(ellipse 62% 78% at 100% 100%, rgba(24,82,94,.55), rgba(13,44,51,.26) 45%, rgba(5,15,20,0) 100%),
+    #050F14;
+}
+.mono { font-family: 'IBM Plex Mono', monospace; text-transform: uppercase; letter-spacing: .12em; }
+
+/* ---------- cantos, onda e rodapé: nunca se mexem ---------- */
+.canto { position: absolute; color: var(--ping-teal); opacity: .62; white-space: nowrap; }
+#cantoE { cursor: default; }
+#onda { position: absolute; left: 0; width: 100%; transition: transform .8s ease, opacity .8s ease; }
+#onda svg { position: absolute; top: 0; left: 0; width: 200%; height: 100%; animation: anda 26s linear infinite; will-change: transform; }
+#onda svg.b { animation-duration: 41s; opacity: .38; }
+#onda path { fill: none; stroke: var(--ping-teal); stroke-linecap: round; vector-effect: non-scaling-stroke; }
+@keyframes anda { to { transform: translateX(-50%); } }
+#rodape { position: absolute; left: 0; width: 100%; text-align: center; color: var(--text-muted); white-space: nowrap; }
+#rodape i { font-style: normal; color: var(--status-ok); margin-left: 1.6em; }
+.led { display: inline-block; width: .62em; height: .62em; border-radius: 50%; background: currentColor; margin-right: .6em; }
+
+/* ---------- capa ---------- */
+#capa { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform, opacity; opacity: 0;
+        transition: transform 1s cubic-bezier(.45,.05,.2,1), opacity .5s ease; }
+#capa > * { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+#capa img { border-style: solid; border-color: var(--text-main); background: var(--crt-bg-mid); transition: opacity .3s ease; }
+.semcapa #capa img, body:not(.semcapa) #capa svg { opacity: 0; }
+
+/* ---------- disco, quando ainda não há capa ---------- */
+#disco { position: absolute; opacity: 0; transition: opacity .5s ease; }
+#disco > * { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+#disco .anel { border: 1px solid var(--ping-teal); border-radius: 50%; opacity: 0; }
+#disco .orbita { opacity: 0; transition: opacity .4s ease; animation: gira 1.8s linear infinite; }
+.brilho { animation: gira 9s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
+@keyframes ping { 0% { transform: scale(.98); opacity: .55; } 100% { transform: scale(1.22); opacity: 0; } }
+@keyframes pulsa { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* ---------- blocos de texto ---------- */
+.bloco { position: absolute; opacity: 0; transition: opacity .3s ease, transform .5s ease; pointer-events: none; }
+.titulo { font-family: 'Fredoka', sans-serif; font-weight: 700; text-transform: uppercase; line-height: .98; letter-spacing: .03em; }
+.artista { font-family: 'Fredoka', sans-serif; font-weight: 500; text-transform: uppercase; line-height: 1.1; letter-spacing: .015em; }
+.album { color: var(--amber-led); letter-spacing: .05em; }
+.artista:empty, .album:empty { display: none; }
+#dadosP .artista, #dadosP .album { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: .1em; }
+#dadosP > * { flex-shrink: 0; }
+#dadosP .album:not(:empty) { display: flex; }                 /* disco comprido: corta o nome, nunca o ano */
+#dadosP .album .nome { overflow: hidden; text-overflow: ellipsis; }
+#dadosG .artista, #dadosG .album { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-bottom: .1em; }
+#dadosG .artista:empty, #dadosG .album:empty { display: none; }
+.etiqueta { display: inline-flex; align-items: center; color: var(--amber-led); border: 1px solid rgba(232,146,56,.65);
+            background: rgba(232,146,56,.12); border-radius: 99px; box-shadow: 0 0 1.4em rgba(232,146,56,.18); }
+#aviso .titulo { font-weight: 600; }
+#aviso .sub { color: var(--text-muted); letter-spacing: .08em; }
+#curio .rot { color: var(--amber-led); }
+#curio p { line-height: 1.42; }
+#curio .fonte { color: var(--text-muted); letter-spacing: .06em; }
+
+/* ---------- letra ---------- */
+#letra { position: absolute; opacity: 0; overflow: hidden; transition: opacity .35s ease; }
+#rolo { position: absolute; top: 0; left: 0; width: 100%; }
+.par { position: absolute; top: 0; left: 0; width: 100%; transform-origin: 0 0; opacity: 0; }
+.anima .par { transition: transform .3s ease-out, opacity .3s ease-out; }
+.par .cam { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.anima .par .cam { transition: opacity .3s ease-out; }
+.par .viva { opacity: 0; color: var(--text-main); }
+.par .apagada { color: var(--text-dim); }
+.par.atual .viva { opacity: 1; }
+.par.atual .apagada { opacity: 0; }
+.par .barra { position: absolute; top: .1em; left: 0; background: var(--amber-led); border-radius: 9px; }
+.orig, .trad { position: absolute; white-space: nowrap; }
+.viva .orig { font-weight: 600; }
+.viva .trad { color: var(--vu-paper); }
+.semtempo .cam.viva { display: none; }
+.semtempo .par .apagada { color: var(--text-main); }
+.semtempo .par .apagada .trad { color: var(--vu-paper); }
+#selo { position: absolute; border: 1px solid currentColor; border-radius: 3px; opacity: 0; transition: opacity .3s ease; white-space: nowrap; }
+#selo.sincr { color: var(--text-muted); }
+#selo.rasc { color: var(--amber-led); }
+
+/* curiosidades durante a letra, só na TV: embaixo da capa e dos versos */
+#faixa { position: absolute; opacity: 0; transition: opacity .3s ease; }
+#faixa .rot { color: var(--amber-led); }
+#faixaTxt { position: relative; }
+#faixaTxt p { position: absolute; top: 0; left: 0; width: 100%; color: var(--text-muted); opacity: 0; transition: opacity .8s ease; white-space: nowrap; }
+#faixaTxt p.on { opacity: 1; }
+.celular #faixa { display: none; }
+
+#btTrad { position: absolute; display: flex; align-items: center; color: var(--text-muted); border: 1px solid var(--crt-grid); border-radius: 6px;
+          background: rgba(13,44,51,.55); opacity: 0; pointer-events: none; transition: opacity .3s ease; white-space: nowrap; }
+#btTrad:hover, #btTrad:focus { color: var(--text-main); border-color: var(--text-muted); outline: none; }
+#btTrad svg { width: 1.5em; height: 1.5em; margin-right: .8em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+#escuro { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #02070A; opacity: 0; pointer-events: none; transition: opacity 1.2s ease; }
+#moldErro { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: calc(var(--u) * .5) solid var(--status-err); opacity: 0; pointer-events: none; transition: opacity .4s ease; }
+
+/* ---------- o que aparece em cada fase ---------- */
+.f-ouvindo #disco, .f-procurando #disco, .f-desconhecida #disco, .f-espera #disco, .f-semsinal #disco,
+.f-ouvindo #aviso, .f-procurando #aviso, .f-desconhecida #aviso, .f-espera #aviso, .f-semsinal #aviso { opacity: 1; }
+.f-ouvindo #disco .anel { animation: ping 1.8s ease-out infinite; }
+.f-ouvindo #aviso .led { animation: pulsa 1.8s ease-in-out infinite; }
+.f-ouvindo #aviso .titulo, .f-procurando #aviso .titulo { color: var(--ping-teal); }
+.f-procurando #disco .orbita { opacity: 1; }
+.f-procurando #onda { transform: scaleY(1.55); }
+.f-desconhecida #aviso .titulo, .f-espera #aviso .titulo { color: var(--text-muted); }
+.f-espera #escuro { opacity: .5; }
+.f-espera #onda { transform: scaleY(.16); opacity: .5; }
+.f-espera #disco .brilho, .f-semsinal #disco .brilho, body:not(.semcapa) #capa .brilho { animation-play-state: paused; }
+.f-semsinal #aviso .titulo, .f-semsinal #aviso .sub, .f-semsinal #cantoD { color: var(--err-text); }
+.f-semsinal #cantoD { opacity: 1; }
+.f-semsinal #moldErro { opacity: 1; }
+.f-semsinal #disco { opacity: .45; }
+.f-semsinal #onda { transform: scaleY(.03); opacity: .45; }
+
+.f-grande #capa, .f-curio #capa, .f-letra #capa { opacity: 1; }
+/* os textos esperam a capa (1 s) sair do caminho */
+.f-grande #dadosG { opacity: 1; transition-delay: .6s; }
+.f-curio #curio { opacity: 1; transition-delay: .7s; }
+.f-letra #dadosP { opacity: 1; transition-delay: .65s; }
+.f-letra #letra, .f-letra #btTrad, .f-letra #selo.on { opacity: 1; transition-delay: .6s; }
+.f-letra #faixa { opacity: 1; transition-delay: .65s; }
+.f-letra #btTrad { pointer-events: auto; }
+.f-letra.semtrad #btTrad { opacity: 0; pointer-events: none; }
+/* no celular, tocar na capa troca a letra pela curiosidade */
+.celular.f-letra.espia #letra, .celular.f-letra.espia #btTrad, .celular.f-letra.espia #selo { opacity: 0; pointer-events: none; }
+.celular.f-letra.espia #curio { opacity: 1; }
+
+.f-semsinal #rodape i, .semmic #rodape i, .semcurio #faixa { display: none; }
+.celular #moldErro { border-width: 4px; }
+
+/* ---------- TV ---------- */
+.tv .canto { top: calc(var(--u) * 2.6); font-size: calc(var(--u) * .95); }
+.tv #cantoE { left: 3%; } .tv #cantoD { right: 3%; }
+.tv #onda { top: 88.5%; height: 10%; }
+.tv #rodape { top: 96.2%; font-size: calc(var(--u) * .95); }
+.tv #capa img { border-width: calc(var(--u) * .75); border-radius: calc(var(--u) * 1.5); box-shadow: 0 calc(var(--u) * 1.2) calc(var(--u) * 3.5) rgba(0,0,0,.5); }
+.tv #dadosG, .tv #aviso, .tv #curio { top: 0; height: 100%; width: calc(var(--u) * 45); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.tv .etiqueta { font-size: calc(var(--u) * 1.15); padding: .55em 1.2em; margin-bottom: calc(var(--u) * 1.7); }
+.tv #dadosG .titulo, .tv #aviso .titulo { font-size: calc(var(--u) * 6.5); }
+.tv #dadosG .artista { font-size: calc(var(--u) * 2.7); margin-top: calc(var(--u) * 1); }
+.tv #dadosG .album { font-size: calc(var(--u) * 1.8); margin-top: calc(var(--u) * 1); }
+.tv #aviso .titulo { font-size: calc(var(--u) * 5.6); }
+.tv #aviso .sub { font-size: calc(var(--u) * 1.5); margin-top: calc(var(--u) * 1.4); }
+.tv #curio .rot { font-size: calc(var(--u) * 1.3); }
+.tv #curio p { font-size: calc(var(--u) * 2.35); margin: calc(var(--u) * 1.4) 0; width: calc(var(--u) * 41); }
+.tv #curio .fonte { font-size: calc(var(--u) * 1.1); }
+.tv #dadosP { width: calc(var(--u) * 24); }
+.tv #dadosP .titulo { font-size: calc(var(--u) * 3); }
+.tv #dadosP .artista { font-size: calc(var(--u) * 1.6); margin-top: calc(var(--u) * .5); }
+.tv #dadosP .album { font-size: calc(var(--u) * 1.2); margin-top: calc(var(--u) * .55); }
+.tv #faixa .rot { font-size: calc(var(--u) * 1.1); margin-bottom: calc(var(--u) * .5); }
+.tv #faixa p { font-size: calc(var(--u) * 1.4); line-height: 1.4; }
+.tv #btTrad { font-size: calc(var(--u) * 1.1); padding: .7em 1em; }
+.tv #selo { font-size: calc(var(--u) * 1.15); padding: .35em .8em; }
+
+/* ---------- celular ---------- */
+.celular .canto { top: calc(var(--u) * 4.6); font-size: calc(var(--u) * 3.1); }
+.celular #cantoE { left: 5%; } .celular #cantoD { right: 5%; }
+.celular #onda { height: calc(var(--u) * 12); bottom: calc(var(--u) * 10); }
+.celular #rodape { bottom: calc(var(--u) * 5); font-size: calc(var(--u) * 3.1); letter-spacing: .06em; }
+.celular #capa img { border-width: calc(var(--u) * 1.8); border-radius: calc(var(--u) * 4); box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(0,0,0,.5); }
+.celular #dadosG, .celular #aviso, .celular #curio { width: calc(var(--u) * 80); }
+.celular .etiqueta { font-size: calc(var(--u) * 3.1); padding: .55em 1.1em; margin-bottom: calc(var(--u) * 4); }
+.celular #dadosG .titulo { font-size: calc(var(--u) * 14); }
+.celular #dadosG .artista { font-size: calc(var(--u) * 6); margin-top: calc(var(--u) * 2); }
+.celular #dadosG .album { font-size: calc(var(--u) * 4); margin-top: calc(var(--u) * 2.4); }
+.celular #aviso .titulo { font-size: calc(var(--u) * 12); }
+.celular #aviso .sub { font-size: calc(var(--u) * 3.7); margin-top: calc(var(--u) * 3.4); line-height: 1.5; }
+.celular #curio .rot { font-size: calc(var(--u) * 3.3); }
+.celular #curio p { font-size: calc(var(--u) * 5); margin: calc(var(--u) * 3) 0; }
+.celular #curio .fonte { font-size: calc(var(--u) * 3.1); }
+.celular #dadosP { width: calc(var(--u) * 66); height: calc(var(--u) * 20); display: flex; flex-direction: column; justify-content: center; }
+.celular #dadosP .titulo { font-size: calc(var(--u) * 7); }
+.celular #dadosP .artista { font-size: calc(var(--u) * 4); margin-top: calc(var(--u) * 1.1); }
+.celular #dadosP .album { font-size: calc(var(--u) * 3.2); margin-top: calc(var(--u) * 1.1); }
+.celular #btTrad { font-size: 12px; font-size: calc(var(--u) * 3.1); padding: 0 1.2em; height: 48px; }
+.celular #selo { font-size: calc(var(--u) * 3.1); padding: .3em .7em; }
+.celular #capa { cursor: pointer; }
+.celular.semtempo #letra { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+/* ---------- celular deitado: capa à esquerda, letra no resto ---------- */
+.deitado .canto { top: calc(var(--u) * 1.2); font-size: calc(var(--u) * 1.4); }
+.deitado #cantoE { left: 4%; } .deitado #cantoD { right: 4%; }
+.deitado #onda { height: calc(var(--u) * 5); bottom: calc(var(--u) * 2.6); }
+.deitado #rodape { left: 4%; width: auto; bottom: calc(var(--u) * .9); font-size: calc(var(--u) * 1.4); }
+.deitado #capa img { border-width: calc(var(--u) * .6); border-radius: calc(var(--u) * 1.3); box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 3) rgba(0,0,0,.5); }
+.deitado #dadosG, .deitado #aviso, .deitado #curio { width: calc(var(--u) * 54); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.deitado .etiqueta { font-size: calc(var(--u) * 1.4); margin-bottom: calc(var(--u) * 1.5); }
+.deitado #dadosG .titulo { font-size: calc(var(--u) * 6.5); }
+.deitado #dadosG .artista { font-size: calc(var(--u) * 2.9); margin-top: calc(var(--u) * .8); }
+.deitado #dadosG .album { font-size: calc(var(--u) * 1.8); margin-top: calc(var(--u) * .9); }
+.deitado #aviso .titulo { font-size: calc(var(--u) * 5.6); }
+.deitado #aviso .sub { font-size: calc(var(--u) * 1.7); margin-top: calc(var(--u) * 1.2); }
+.deitado #curio .rot { font-size: calc(var(--u) * 1.5); }
+.deitado #curio p { font-size: calc(var(--u) * 2.3); margin: calc(var(--u) * 1) 0; }
+.deitado #curio .fonte { font-size: calc(var(--u) * 1.4); }
+.deitado #dadosP { width: calc(var(--u) * 19); height: auto; display: block; }
+.deitado #dadosP .artista { font-size: calc(var(--u) * 1.7); margin-top: calc(var(--u) * .4); }
+.deitado #dadosP .album { font-size: calc(var(--u) * 1.4); margin-top: calc(var(--u) * .5); letter-spacing: 0; }
+.deitado #btTrad { font-size: calc(var(--u) * 1.4); height: 44px; }
+.deitado #selo { font-size: calc(var(--u) * 1.4); }
+
+/* aparelho que pede menos movimento (prefers-reduced-motion); ?anima=1 liga mesmo assim */
+.calmo * { animation: none !important; transition-duration: 0s !important; transition-delay: 0s !important; }
+</style>
+</head>
+<body class="semcapa">
+<div id="fundo"></div>
+<div id="palco">
+  <div id="onda"></div>
+
+  <div id="disco">
+    <div class="anel"></div>
+    <svg viewBox="0 0 400 400"><circle cx="200" cy="200" r="196" fill="#071318" stroke="#1E4D57" stroke-width="2"/>
+      <g id="sulcos" fill="none" stroke="#1E4D57"></g>
+      <circle cx="200" cy="200" r="62" fill="#0D2C33" stroke="#43B8AC" stroke-width="2"/><circle cx="200" cy="200" r="7" fill="#050F14" stroke="#43B8AC" stroke-width="2"/></svg>
+    <svg class="brilho" viewBox="0 0 400 400"><path d="M200 200 L150 14 A192 192 0 0 1 250 14Z M200 200 L250 386 A192 192 0 0 1 150 386Z" fill="#8FB1B8" opacity=".07"/>
+      <path d="M200 156 A44 44 0 0 1 244 200" fill="none" stroke="#43B8AC" stroke-width="3" opacity=".6"/></svg>
+    <svg class="orbita" viewBox="0 0 400 400"><path d="M200 4 A196 196 0 0 1 396 200" fill="none" stroke="#43B8AC" stroke-width="5" stroke-linecap="round"/><circle cx="396" cy="200" r="0"/></svg>
+  </div>
+
+  <div id="capa"><img alt="Capa do disco"></div>
+
+  <div id="dadosG" class="bloco">
+    <div class="etiqueta mono"><span class="led"></span>Now playing</div>
+    <div class="titulo" data-m="musica"></div><div class="artista" data-m="artista"></div><div class="album mono" data-m="album"></div>
+  </div>
+  <div id="dadosP" class="bloco">
+    <div class="titulo" data-m="musica"></div><div class="artista" data-m="artista"></div><div class="album mono" data-m="album"></div>
+  </div>
+  <div id="aviso" class="bloco"><div class="titulo"></div><div class="sub mono"></div></div>
+  <div id="curio" class="bloco"><div class="rot mono">Did you know?</div><p></p><div class="fonte mono"></div></div>
+
+  <div id="letra"><div id="rolo"></div></div>
+  <div id="selo" class="mono"></div>
+  <div id="faixa"><div class="rot mono">Did you know?</div><div id="faixaTxt"></div></div>
+  <button id="btTrad" class="mono" type="button"></button>
+
+  <div id="cantoE" class="canto mono">MEDDLE GROOVE</div>
+  <div id="cantoD" class="canto mono">SYS: ACTIVE</div>
+  <div id="rodape" class="mono"><span></span><i><span class="led"></span>Mic active</i></div>
+  <div id="escuro"></div>
+  <div id="moldErro"></div>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+var TROCA_CURIO = 40;                          /* segundos de cada curiosidade na faixa da TV */
+var ANTECIPA = 2, PAUSA_LONGA = 15;            /* regras da seção 11 do STYLE.md */
+var SEM_TEMPO_ESPERA = 6, SEM_TEMPO_PAGINA = 30;  /* letra sem tempo: a capa encolhe depois de tanto; troca de página se não houver duração */
+var CALADO = 15;                               /* sem notícia do servidor por tanto tempo: NO SIGNAL */
+
+var AVISOS = {
+  ouvindo:      ['Listening', 'Waiting for music'],
+  procurando:   ['Searching', 'Matching what I hear'],
+  desconhecida: ['Unknown track', 'Learning this one for next time'],
+  espera:       ['Standby', 'No music playing'],
+  semsinal:     ['No signal', 'Server not found · Retrying']
+};
+
+/* ================= utilidades ================= */
+function $(s) { return document.querySelector(s); }
+function el(tag, cls, pai) { var e = document.createElement(tag); if (cls) e.className = cls; if (pai) pai.appendChild(e); return e; }
+function px(n) { return n.toFixed(2) + 'px'; }
+var par = {};
+location.search.slice(1).split('&').forEach(function (p) { var kv = p.split('='); if (kv[0]) par[kv[0]] = decodeURIComponent(kv[1] || ''); });
+function guarda(v) { try { localStorage.setItem('mg.traducao', v); } catch (e) {} }
+function lembra() { try { return localStorage.getItem('mg.traducao'); } catch (e) { return null; } }
+
+/* ================= o que o servidor contou ================= */
+var estado = null, mMusica = null, mPos = null;   /* as três últimas mensagens */
+var M = null;                                  /* a música na tela, já arrumada para desenhar */
+var modo = 'normal';                           /* normal | semtempo | rascunho */
+var MODOS = { sincronizada: 'normal', sem_tempo: 'semtempo', rascunho: 'rascunho' };
+var trad = par.trad || lembra() || 'baixo';    /* baixo | lado */
+var espia = false, lia = false, t = 0;
+var L = null, pares = [], paginas = [], ultimo = '';
+
+function seg() { return performance.now() / 1000; }
+function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+function tocando() { return !!estado && estado.estado === 'tocando'; }
+
+/* só troca a música quando o estado já fala dela: as mensagens chegam uma por uma */
+function arruma() {
+  if (!tocando() || !mMusica || mMusica.id !== estado.musica_id || (M && M.txt === mMusica.txt)) return;
+  var m = mMusica, nova = !M || M.id !== m.id, letra = m.letra && m.letra.versos.length ? m.letra : null;
+  M = {
+    id: m.id, txt: m.txt, vista: nova ? seg() : M.vista, duracao: m.duracao,
+    curios: m.curiosidades || [],
+    versos: letra ? letra.versos.map(function (v) { return [v.inicio, v.fim, v.original, v.traducao || '']; }) : [],
+    rodape: [m.faixa ? 'Track ' + ('0' + m.faixa).slice(-2) : '', m.duracao ? mmss(m.duracao) : ''].filter(Boolean)
+  };
+  modo = letra ? MODOS[letra.situacao] || 'normal' : 'normal';
+  M.temTrad = modo !== 'rascunho' && M.versos.some(function (v) { return v[3]; });
+  var texto = { musica: m.titulo, artista: m.artista, album: '' };
+  [].forEach.call(document.querySelectorAll('[data-m]'), function (e) { e.textContent = texto[e.getAttribute('data-m')]; });
+  [].forEach.call(document.querySelectorAll('.album'), function (e) {
+    if (m.disco) el('span', 'nome', e).textContent = m.disco;
+    if (m.ano) el('span', '', e).textContent = m.disco ? '\u00a0(' + m.ano + ')' : m.ano;
+  });
+  $('#faixaTxt').innerHTML = '';
+  M.curios.forEach(function () { el('p', '', $('#faixaTxt')); });
+  if (nova) { t = -1e9; espia = lia = false; $('#letra').scrollTop = 0; }
+  poeCapa(m.capa);
+  var B = document.body.classList;
+  B.toggle('semtempo', modo === 'semtempo'); B.toggle('semtrad', !M.temTrad); B.toggle('semcurio', !M.curios.length);
+  medir();
+}
+
+/* a capa costuma chegar depois da música: até lá, fica o disco de vinil */
+var capaUrl = null;
+function poeCapa(url) {
+  if (url === capaUrl) return;
+  capaUrl = url;
+  var B = document.body.classList, i = new Image();
+  if (!url) { B.add('semcapa'); return; }
+  var demora = setTimeout(function () { if (capaUrl === url) B.add('semcapa'); }, 300);
+  i.onload = function () { clearTimeout(demora); if (capaUrl === url) { $('#capa img').src = url; B.remove('semcapa'); } };
+  i.onerror = function () { clearTimeout(demora); if (capaUrl === url) { B.add('semcapa'); capaUrl = null; } };
+  i.src = url;
+}
+
+/* ponto da música agora. Correção pequena para trás só segura o relógio, para o verso não ir e voltar */
+function relogio() {
+  if (!mPos || !M || mPos.musica_id !== M.id) return;
+  var novo = mPos.posicao + (mPos.enviada_em - mPos.medida_em + seg() - mPos.chegou) * mPos.velocidade + mPos.ajuste;
+  if (novo >= t || t - novo > 1) t = novo;
+}
+
+/* fase da tela a partir do estado e do ponto da música */
+function situacao() {
+  if (seg() - vivo > CALADO || !estado) return { fase: 'semsinal', idx: -1, ativo: false };
+  if (!tocando()) return { fase: estado.estado, idx: -1, ativo: false };
+  var v = M.versos, n = v.length, i;
+  if (!n) return { fase: 'grande', idx: -1, ativo: false };
+  if (modo === 'semtempo') return { fase: seg() - M.vista < SEM_TEMPO_ESPERA ? 'grande' : 'letra', idx: -1, ativo: false };
+  if (t < v[0][0] - ANTECIPA) return { fase: 'grande', idx: -1, ativo: false };
+  if (t < v[0][0]) return { fase: 'letra', idx: 0, ativo: false };
+  if (t >= v[n - 1][1] + 1) return { fase: 'grande', idx: n - 1, ativo: false };
+  for (i = n - 1; v[i][0] > t; i--) {}
+  if (i < n - 1 && v[i + 1][0] - v[i][1] > PAUSA_LONGA && t >= v[i][1] + 1) {
+    if (t < v[i + 1][0] - ANTECIPA) return { fase: M.curios.length ? 'curio' : 'grande', idx: i + 1, ativo: false };
+    return { fase: 'letra', idx: i + 1, ativo: false };
+  }
+  return { fase: 'letra', idx: i, ativo: true };
+}
+
+/* ================= medidas ================= */
+var ctx = document.createElement('canvas').getContext('2d');
+function larg(txt, peso, tam) { ctx.font = peso + " 100px 'IBM Plex Sans', sans-serif"; return ctx.measureText(txt).width * tam / 100; }
+function quebraEm(palavras, peso, tam, max) {
+  var linhas = [], atual = '';
+  palavras.forEach(function (p) {
+    var tenta = atual ? atual + ' ' + p : p;
+    if (atual && larg(tenta, peso, tam) > max) { linhas.push(atual); atual = p; } else atual = tenta;
+  });
+  linhas.push(atual);
+  return linhas;
+}
+/* quebra equilibrada: mesmo número de linhas, sem palavra sozinha no fim */
+function quebra(txt, peso, tam, max) {
+  var ps = txt.split(' '), melhor = quebraEm(ps, peso, tam, max), a = max * .4, b = max, i, m, l;
+  if (melhor.length === 1) return melhor;
+  for (i = 0; i < 9; i++) {
+    m = (a + b) / 2; l = quebraEm(ps, peso, tam, m);
+    if (l.length === melhor.length && l.every(function (x) { return larg(x, peso, tam) <= m; })) { melhor = l; b = m; } else a = m;
+  }
+  return melhor;
+}
+function poeLinhas(pai, cls, linhas, tam, alt, x, y) {
+  var d = el('div', cls, pai);
+  d.style.cssText = 'left:' + px(x) + ';top:' + px(y) + ';font-size:' + px(tam) + ';line-height:' + px(alt);
+  linhas.forEach(function (s) { el('div', '', d).textContent = s; });
+}
+
+function medir() {
+  var W = window.innerWidth, H = window.innerHeight;
+  var tela = par.tela === 'tv' || par.tela === 'celular' ? par.tela : (W < H || H < 500 ? 'celular' : 'tv');
+  var tv = tela === 'tv', dt = !tv && W > H * 1.2;             /* dt = celular deitado */
+  var u = (tv ? Math.min(W, H * 1.9) : dt ? Math.min(W, H * 2.75) : Math.min(W, H * .55)) / 100;
+  var ox = (W - 100 * u) / 2;
+  document.documentElement.style.setProperty('--u', u + 'px');
+  document.body.classList.toggle('tv', tv);
+  document.body.classList.toggle('celular', !tv);
+  document.body.classList.toggle('deitado', dt);
+  L = { W: W, H: H, u: u, tv: tv, dt: dt, ox: ox };
+  if (tv) {
+    ['#dadosG', '#aviso', '#curio'].forEach(function (q) { $(q).style.height = ''; });
+    /* capa, letra e faixa vivem num bloco 16:9 centrado: em janela mais alta, o bloco inteiro fica no meio */
+    var altP = 30.5 * u, hb = Math.min(H, 56.25 * u), oy = (H - hb) / 2;
+    L.D = 32 * u; L.G = { x: ox + 12.5 * u, y: (H - L.D) / 2 };
+    L.d = 20 * u; L.P = { x: ox + 7 * u, y: (H - altP) / 2 - 3.2 * u };
+    lugar('#dadosG', ox + 50 * u, 0); lugar('#aviso', ox + 50 * u, 0); lugar('#curio', ox + 50 * u, 0);
+    lugar('#dadosP', L.P.x, L.P.y + L.d + 1.7 * u);
+    L.letra = { x: ox + 35 * u, y: oy + hb * .085, w: 60 * u, h: hb * .665 };
+    L.ancora = L.letra.h * .32;
+    lugar('#faixa', L.P.x, oy + hb * .752); $('#faixa').style.width = px(60 * u); quebraFaixa(1.4 * u, 60 * u);
+  } else if (dt) {
+    /* a letra vai até a margem direita da tela, mesmo quando ela é mais larga que o desenho */
+    var util = H - Math.max(7 * u, 44 + 1.4 * u) - 1.8 * u, topoD = Math.max(3.8 * u, (H - 4 * u - 25 * u) / 2);
+    L.D = 25 * u; L.G = { x: ox + 7 * u, y: (H - 3 * u - L.D) / 2 };
+    L.d = 16 * u; L.P = { x: Math.max(ox * .4, 0) + 4 * u, y: topoD };
+    ['#dadosG', '#aviso', '#curio'].forEach(function (q) { lugar(q, ox + 38 * u, 0); $(q).style.height = px(H - 3 * u); });
+    lugar('#dadosP', L.P.x, L.P.y + L.d + 1.2 * u);
+    L.letra = { x: L.P.x + 21.5 * u, y: 3.8 * u, h: util - 3.8 * u };
+    L.letra.w = W - L.letra.x - 4 * u;
+    L.ancora = Math.max(6.85 * u, L.letra.h * .3);
+  } else {
+    ['#dadosG', '#aviso', '#curio'].forEach(function (q) { $(q).style.height = ''; });
+    L.D = Math.min(80 * u, H * .42); L.G = { x: ox + 10 * u, y: H * .115 };
+    L.d = 20 * u; L.P = { x: ox + 5 * u, y: 13 * u };
+    var yT = L.G.y + L.D + 7 * u;
+    lugar('#dadosG', ox + 10 * u, yT); lugar('#aviso', ox + 10 * u, yT);
+    lugar('#dadosP', ox + 29.5 * u, L.P.y);
+    L.letra = { x: ox + 5 * u, y: 38 * u, w: 90 * u, h: H - 38 * u - 25 * u - 56 };
+    L.ancora = L.letra.h * .27;
+  }
+  var c = $('#capa'), k = $('#disco');
+  c.style.width = c.style.height = k.style.width = k.style.height = px(L.D);
+  k.style.left = px(L.G.x); k.style.top = px(L.G.y);
+  var e = $('#letra').style;
+  e.left = px(L.letra.x); e.top = px(L.letra.y); e.width = px(L.letra.w); e.height = px(L.letra.h);
+  var b = $('#btTrad').style;
+  b.right = px(dt ? 4 * u : ox + 5 * u); b.top = tv ? px(oy + hb * .785) : 'auto'; b.bottom = tv ? 'auto' : px(dt ? .9 * u : 24 * u);
+  var s = $('#selo').style;
+  s.top = px(L.letra.y - (tv || dt ? 0 : 1 * u)); s.left = px(L.letra.x + ((tv || dt) && modo !== 'semtempo' ? 2 * u : 0));
+  cabe($('#dadosG .titulo'), tv ? 45 * u : dt ? 54 * u : 80 * u, (tv || dt ? 6.5 : 14) * u);
+  cabe($('#dadosP .titulo'), tv ? 24 * u : dt ? 19 * u : 66 * u, (tv ? 3 : dt ? 2.7 : 7) * u);
+  ultimo = '';
+  if (M) montaLetra();
+}
+/* faixa da TV: no máximo 3 linhas equilibradas; o que passar disso termina em reticências */
+function quebraFaixa(tam, max) {
+  [].forEach.call($('#faixaTxt').children, function (p, i) {
+    var l = quebra(M.curios[i].texto, 400, tam, max);
+    if (l.length > 3) { l = quebraEm(M.curios[i].texto.split(' '), 400, tam, max * .97).slice(0, 3); l[2] = l[2].replace(/[\s,.;:]+$/, '') + '…'; }
+    p.innerHTML = ''; l.forEach(function (x) { el('div', '', p).textContent = x; });
+  });
+}
+function lugar(s, x, y) { var e = $(s).style; e.left = px(x); e.top = px(y); }
+/* título comprido: diminui até a maior palavra caber e não passar de 2 linhas */
+function cabe(e, max, tam) {
+  e.style.width = px(max);
+  for (var i = 0; i < 16; i++) { e.style.fontSize = px(tam); if (e.scrollWidth <= max + 1 && e.offsetHeight <= tam * 2.1) break; tam *= .92; }
+}
+
+/* ================= letra ================= */
+/* NOT SYNCED na TV: ninguém rola a tela, então a letra inteira cabe de uma vez, em 1 a 4 colunas.
+   Procura a maior letra que serve. Abaixo do mínimo ficaria ilegível: aí divide em páginas. */
+var LETRA_MAX = 1.95, LETRA_MIN = .8, TOPO_SELO = 4.2;      /* em % da largura da tela */
+function encaixa(versos, comTrad, lado) {
+  var u = L.u, altura = L.letra.h - TOPO_SELO * u, esp = larg(' ', 400, 100);
+  function pals(x) { return x.split(' ').map(function (p) { return larg(p, 400, 100); }); }
+  var W = versos.map(function (v) { return [pals(v[2]), comTrad && v[3] ? pals(v[3]) : []]; });
+  function linhas(ws, tam, max) {
+    var n = ws.length ? 1 : 0, x = 0;
+    ws.forEach(function (w) { w *= tam / 100; if (x && x + esp * tam / 100 + w > max) { n++; x = w; } else x += (x ? esp * tam / 100 : 0) + w; });
+    return n;
+  }
+  function tenta(tam, cols) {
+    var vaoC = 2.6 * u, colW = (L.letra.w - vaoC * (cols - 1)) / cols, vao = 1.4 * u, util = lado ? (colW - vao) / 2 : colW;
+    var c = 0, y = 0, gap = tam * .55, lugares = [];
+    W.forEach(function (w) {
+      var hO = linhas(w[0], tam, util) * tam * 1.2, hT = linhas(w[1], tam * .84, util) * tam * .84 * 1.25;
+      var h = lado ? Math.max(hO, hT) : hO + hT;
+      if (y && y + h > altura) { c++; y = 0; }
+      lugares.push({ c: c, y: y }); y += h + gap;
+    });
+    return { t: tam, cols: cols, passo: colW + vaoC, util: util, vao: vao, lugares: lugares, cabe: c < cols };
+  }
+  var melhor = null;
+  [1, 2, 3, 4].forEach(function (cols) {
+    var a = LETRA_MIN * u, b = LETRA_MAX * u, r = tenta(b, cols), i, m;
+    if (!r.cabe) { r = tenta(a, cols); if (r.cabe) for (i = 0; i < 7; i++) { m = tenta((a + b) / 2, cols); if (m.cabe) { r = m; a = m.t; } else b = (a + b) / 2; } }
+    if (r.cabe && (!melhor || r.t > melhor.t * 1.04)) melhor = r;
+  });
+  return melhor || tenta(LETRA_MIN * u, lado ? 3 : 4);
+}
+function montaLetra() {
+  var u = L.u, tv = L.tv, dt = L.dt, largo = tv || dt, semTempo = modo === 'semtempo', comTrad = M.temTrad, lado = trad === 'lado' && comTrad;
+  var tO, tT, esc;
+  if (tv) { tO = (lado ? 2.75 : 3.2) * u; tT = (lado ? 2.3 : 2.2) * u; esc = lado ? .72 : .625; }
+  else if (dt) { tO = (lado ? 3.2 : 4.3) * u; tT = (lado ? 2.7 : 2.8) * u; esc = lado ? .74 : .6; }
+  else { tO = (lado ? 5.2 : 7.1) * u; tT = (lado ? 4.7 : 5.1) * u; esc = lado ? .84 : .72; }
+  if (semTempo) { tO *= .72; tT *= .78; esc = 1; }
+  var rec = semTempo ? 0 : (largo ? 2 : 4.2) * u, bar = (largo ? .42 : 1) * u;
+  var util = L.letra.w - rec, vao = (largo ? 2.4 : 4) * u, col = lado ? (util - vao) / 2 : util;
+  var versos = M.versos, enc = semTempo && tv ? encaixa(versos, comTrad, lado) : null;
+  if (enc) { tO = enc.t; tT = enc.t * .84; col = enc.util; vao = enc.vao; }
+  var aO = tO * 1.2, aT = tT * (enc ? 1.25 : 1.28), cola = lado || enc ? 0 : tO * .16;
+  L.enc = enc;
+  L.esc = esc; L.gap = (dt ? (semTempo ? 1.8 : 1.1) : tv ? (semTempo ? 1.5 : 2.5) : (semTempo ? 4.5 : 6.5)) * u;
+
+  var rolo = $('#rolo'); rolo.innerHTML = ''; pares = [];
+  var tO0 = tO, tT0 = tT;
+  function altura(v) {
+    var a = quebra(v[2], 600, tO, col).length * tO * 1.2, b = comTrad && v[3] ? quebra(v[3], 400, tT, col).length * tT * 1.28 : 0;
+    return lado ? Math.max(a, b) : a + b + tO * .16;
+  }
+  versos.forEach(function (v) {
+    /* celular deitado é baixo: verso comprido diminui até caber inteiro */
+    if (dt && !semTempo) {
+      tO = tO0; tT = tT0;
+      while (altura(v) > L.letra.h - (comTrad ? 0 : 3 * u) && tO > tO0 * .55) { tO *= .95; tT *= .95; }
+      aO = tO * 1.2; aT = tT * 1.28; cola = lado ? 0 : tO * .16;
+    }
+    var lo = enc ? quebraEm(v[2].split(' '), 400, tO, col) : quebra(v[2], 600, tO, col);
+    var lt = !comTrad || !v[3] ? [] : enc ? quebraEm(v[3].split(' '), 400, tT, col) : quebra(v[3], 400, tT, col);
+    var hO = lo.length * aO, hT = lt.length * aT;
+    var yT = lado ? (enc ? 0 : (aO - aT) / 2) : hO + cola;            /* lado a lado: primeira linha alinhada */
+    var h = lado ? Math.max(hO, hT + yT) : hO + (hT ? cola + hT : 0);
+    var p = el('div', 'par', rolo); p.style.height = px(h);
+    ['viva', 'apagada'].forEach(function (cls) {
+      var c = el('div', 'cam ' + cls, p);
+      if (cls === 'viva') { var b = el('div', 'barra', c); b.style.width = px(bar); b.style.height = px(h - tO * .1); b.style.top = px(tO * .08); }
+      else c.setAttribute('aria-hidden', 'true');
+      /* a camada apagada aparece reduzida: divide por esc para as colunas caírem no mesmo lugar */
+      var k = cls === 'apagada' ? esc : 1;
+      poeLinhas(c, 'orig', lo, tO, aO, rec / k, 0);
+      if (lt.length) poeLinhas(c, 'trad', lt, tT, aT, (lado ? rec + col + vao : rec) / k, yT);
+    });
+    pares.push({ e: p, h: h });
+  });
+  rolo.style.height = '';
+  if (semTempo) montaParada();
+  ultimo = '';
+}
+/* sem tempo dos versos: no celular rola com o dedo; na TV usa o encaixe de cima */
+function montaParada() {
+  var topo = (L.tv || L.dt ? TOPO_SELO : 9) * L.u, y = topo;
+  paginas = [];
+  pares.forEach(function (p, i) {
+    var x = 0, k = L.enc && L.enc.lugares[i];
+    if (k) { x = (k.c % L.enc.cols) * L.enc.passo; y = topo + k.y; }
+    paginas.push(k ? Math.floor(k.c / L.enc.cols) : 0);
+    p.e.style.transform = 'translate(' + px(x) + ',' + px(y) + ')';
+    y += p.h + L.gap;
+  });
+  if (!L.tv) $('#rolo').style.height = px(y);
+}
+function paginaAtual() {
+  var n = paginas[paginas.length - 1] + 1;
+  if (n < 2) return 0;
+  return M.duracao && t >= 0 ? Math.min(n - 1, Math.floor(t / M.duracao * n)) : Math.floor((seg() - M.vista) / SEM_TEMPO_PAGINA) % n;
+}
+/* o topo do verso atual fica sempre na mesma altura; os outros se arrumam em volta dele */
+function posiciona(idx, ativo) {
+  var n = pares.length, ys = [], i;
+  ys[idx] = L.dt && ativo ? Math.max(0, Math.min(L.ancora, L.letra.h - pares[idx].h)) : L.ancora;   /* deitado: verso alto sobe para caber */
+  for (i = idx + 1; i < n; i++) ys[i] = ys[i - 1] + pares[i - 1].h * (i - 1 === idx && ativo ? 1 : L.esc) + L.gap;
+  for (i = idx - 1; i >= 0; i--) ys[i] = ys[i + 1] - L.gap - pares[i].h * L.esc;
+  var forca = { '-2': .45, '-1': .9, '0': 1, '1': 1, '2': .7, '3': .4 };
+  var teto = modo === 'rascunho' ? (L.tv || L.dt ? 3 : 6) * L.u : 0;    /* nenhum verso por baixo do selo DRAFT */
+  for (i = 0; i < n; i++) {
+    var at = i === idx && ativo, s = at ? 1 : L.esc, o = forca[i - idx] || 0;
+    if (ys[i] < teto || ys[i] + pares[i].h * s > L.letra.h) o = i === idx ? 1 : 0;
+    pares[i].e.style.transform = 'translateY(' + px(ys[i]) + ') scale(' + s + ')';
+    pares[i].e.style.opacity = o;
+    pares[i].e.classList.toggle('atual', at);
+  }
+}
+
+/* ================= desenho ================= */
+var FASES = ['ouvindo', 'procurando', 'grande', 'letra', 'curio', 'desconhecida', 'espera', 'semsinal'];
+function desenha() {
+  if (tocando() && (!M || M.id !== estado.musica_id)) return;      /* a música nova ainda está chegando */
+  relogio();
+  var s = situacao(), letra = s.fase === 'letra', pag = letra && modo === 'semtempo' && L.tv ? paginaAtual() : 0;
+  var nc = M ? M.curios.length : 0, cur = nc ? Math.floor((seg() - M.vista) / TROCA_CURIO) % nc : 0;
+  var chave = [s.fase, s.idx, s.ativo, modo, trad, espia, pag, cur].join('|');
+  if (chave === ultimo) return;
+  var primeira = ultimo === '';
+  ultimo = chave;
+  var B = document.body.classList;
+  FASES.forEach(function (f) { B.toggle('f-' + f, f === s.fase); });
+  if (s.fase !== 'letra') espia = false;
+  B.toggle('espia', espia);
+  [].forEach.call($('#faixaTxt').children, function (p, i) { p.classList.toggle('on', i === cur); });
+  /* na tela grande a curiosidade não troca no meio da leitura: escolhe ao entrar */
+  var lendo = s.fase === 'curio' || espia;
+  if (lendo && !lia) { var c = M.curios[(cur + 1) % nc]; $('#curio p').textContent = c.texto; $('#curio .fonte').textContent = c.fonte || ''; }   /* a seguinte, para não repetir a da faixa */
+  lia = lendo;
+
+  if (AVISOS[s.fase]) {
+    var tit = $('#aviso .titulo');
+    tit.innerHTML = '';
+    if (s.fase === 'ouvindo') { var l = el('span', 'led', tit); l.style.cssText = 'width:.34em;height:.34em;margin-right:.3em;vertical-align:.18em'; }
+    tit.appendChild(document.createTextNode(AVISOS[s.fase][0]));
+    $('#aviso .sub').textContent = AVISOS[s.fase][1];
+  }
+  $('#cantoD').textContent = s.fase === 'semsinal' ? 'SYS: OFFLINE' : 'SYS: ACTIVE';
+  var temMusica = s.fase === 'grande' || s.fase === 'letra' || s.fase === 'curio';
+  $('#rodape > span').textContent = (temMusica ? M.rodape : []).concat(L.tv || !temMusica || !M.rodape.length ? ['Analog capture'] : []).join(' · ');
+
+  /* capa: um elemento só, desenhado grande e reduzido por transform */
+  var peq = s.fase === 'letra', p = peq ? L.P : L.G;
+  $('#capa').style.transform = 'translate(' + px(p.x) + ',' + px(p.y) + ') scale(' + (peq ? L.d / L.D : 1) + ')';
+  if (L.dt) { lugar('#curio', peq ? L.letra.x + 2 * L.u : L.ox + 38 * L.u, 0); $('#curio').style.width = px(peq ? Math.min(L.letra.w - 2 * L.u, 66 * L.u) : 54 * L.u); }
+  else if (!L.tv) lugar('#curio', L.ox + (peq ? 5 : 10) * L.u, peq ? 42 * L.u : L.G.y + L.D + 7 * L.u);
+
+  if (!L.dt) $('#curio').style.width = '';
+
+  /* a letra só anima quando já estava na tela */
+  $('#letra').classList.toggle('anima', !primeira);
+  if (letra && modo === 'semtempo') pares.forEach(function (x, i) { x.e.style.opacity = paginas[i] === pag ? 1 : 0; });
+  else if (s.idx >= 0 && modo !== 'semtempo') posiciona(s.idx, s.ativo);
+
+  var selo = $('#selo');
+  selo.className = 'mono' + (modo === 'semtempo' ? ' sincr on' : modo === 'rascunho' ? ' rasc on' : '');
+  if (letra && modo === 'semtempo') selo.textContent = 'Not synced' + (paginas[paginas.length - 1] > 0 ? ' · ' + (pag + 1) + '/' + (paginas[paginas.length - 1] + 1) : '');
+  if (modo === 'rascunho') selo.textContent = 'Draft';
+
+  $('#btTrad').innerHTML = (trad === 'baixo'
+    ? '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 11h10M4 17h13"/></svg>Translation · Below'
+    : '<svg viewBox="0 0 24 24"><path d="M3 7h7M3 12h7M3 17h5M14 7h7M14 12h7M14 17h5"/></svg>Translation · Side by side');
+  $('#btTrad').setAttribute('aria-label', 'Trocar o formato da tradução');
+}
+
+function trocaTrad() {
+  if (!M || !M.temTrad) return;
+  trad = trad === 'baixo' ? 'lado' : 'baixo'; guarda(trad); montaLetra(); desenha(); }
+
+/* ================= onda ================= */
+function onda(cls, fase) {
+  var ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), d = '', P = 1200, x, a;
+  svg.setAttribute('viewBox', '0 0 2400 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', cls);
+  for (x = 0; x <= 2400; x += 6) {
+    a = 2 * Math.PI * x / P;                                /* frequências inteiras: emenda perfeita */
+    d += (x ? 'L' : 'M') + x + ' ' + (50 + (11 * Math.sin(3 * a + fase) + 7 * Math.sin(7 * a + 1.3 * fase) + 4 * Math.sin(13 * a)) * (.62 + .38 * Math.sin(2 * a + fase))).toFixed(1);
+  }
+  [[9, .07], [4.5, .16], [1.7, 1]].forEach(function (k) {   /* brilho feito com traços, sem blur */
+    var p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('stroke-width', k[0]); p.setAttribute('opacity', k[1]); svg.appendChild(p);
+  });
+  $('#onda').appendChild(svg);
+}
+
+/* ================= movimento ================= */
+var menosMov = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)').matches : false;
+document.body.classList.toggle('calmo', par.anima ? par.anima !== '1' : menosMov);
+
+/* ================= ligação com o servidor ================= */
+var canal = null, vivo = seg(), tentei = 0;
+function ligar() {
+  if (canal) canal.close();
+  tentei = seg();
+  canal = new EventSource('/eventos');
+  canal.onmessage = function (e) {
+    var m = JSON.parse(e.data);
+    vivo = seg();
+    if (m.tipo === 'musica') { m.txt = e.data; mMusica = m; }
+    else if (m.tipo === 'posicao') { m.chegou = seg(); mPos = m; }
+    else if (m.tipo === 'estado') {
+      if (m.estado !== 'tocando') M = null;
+      estado = m; document.body.classList.toggle('semmic', !m.microfone);
+    }
+    arruma(); desenha();
+  };
+}
+/* o navegador religa sozinho nas quedas comuns. Desiste se o servidor responder com erro, e não percebe conexão morta: aí é com a gente */
+function vigia() {
+  var parada = seg() - tentei;
+  if ((canal.readyState === 2 && parada > 3) || (seg() - vivo > CALADO && parada > 8)) ligar();
+}
+/* quem volta à tela pode ter avisos velhos na fila, com o tempo errado: pede tudo de novo */
+document.addEventListener('visibilitychange', function () { if (!document.hidden) { vivo = seg(); ligar(); } });
+
+/* ================= partida ================= */
+(function () { for (var r = 74, h = ''; r < 192; r += 8) h += '<circle cx="200" cy="200" r="' + r + '" opacity="' + (r % 3 ? .55 : 1) + '"/>'; $('#sulcos').innerHTML = h; })();
+[].slice.call(document.querySelectorAll('#disco svg'), 0, 2).reverse().forEach(function (s) { $('#capa').insertBefore(s.cloneNode(true), $('#capa').firstChild); });
+onda('b', 2.1); onda('a', 0);
+
+$('#btTrad').onclick = trocaTrad;
+$('#capa').onclick = function () { if (!L.tv && M && M.curios.length && situacao().fase === 'letra') { espia = !espia; desenha(); } };
+/* TV: clicar no fundo (ou OK) põe em tela cheia e tira a barra do navegador; de novo, sai. O navegador só aceita com um clique. */
+function telaCheia() {
+  var d = document, r = d.documentElement, f;
+  if (d.fullscreenElement || d.webkitFullscreenElement) f = (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else if (r.requestFullscreen || r.webkitRequestFullscreen) f = (r.requestFullscreen || r.webkitRequestFullscreen).call(r);
+  if (f && f.catch) f.catch(function () {});
+}
+document.addEventListener('click', function (e) { if (L.tv && !e.target.closest('button')) telaCheia(); });
+document.addEventListener('keydown', function (e) {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  var k = (e.key || '').toLowerCase();
+  if (k === 't') trocaTrad();
+  else if (k === 'enter' && L.tv && !document.activeElement.closest('button')) telaCheia();
+});
+window.addEventListener('resize', function () { medir(); desenha(); });
+
+/* contra marca na tela da TV: desloca 1 a 2px a cada 5 minutos */
+var desvios = [[0, 0], [2, 1], [-1, 2], [-2, -1], [1, -2]], passo = 0;
+setInterval(function () { passo = (passo + 1) % desvios.length; $('#palco').style.transform = 'translate(' + desvios[passo][0] + 'px,' + desvios[passo][1] + 'px)'; }, 300000);
+
+function liga() {
+  medir(); ligar();
+  setInterval(function () {
+    vigia();
+    if (estado || seg() - vivo > 4) { desenha(); document.body.classList.add('pronto'); }
+  }, 50);
+}
+Promise.all(["600 20px 'IBM Plex Sans'", "400 20px 'IBM Plex Sans'", "700 20px 'Fredoka'", "500 20px 'Fredoka'", "400 20px 'IBM Plex Mono'"].map(function (f) { return document.fonts.load(f); })).then(liga, liga);
+})();
+</script>
+</body>
+</html>

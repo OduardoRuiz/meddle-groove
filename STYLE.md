@@ -357,8 +357,8 @@ Detalhes [Proposta]:
 - **Bordas:** o rodapé fica a 3% da borda, e algumas TVs cortam até 5%.
 
 ## 12. O que a tela espera do servidor [Proposta]
-Levantado da prévia em 26/12/2026. **Ainda não existe ligação:** a prévia usa dados inventados dentro do próprio `index.html`. Os nomes dos campos
-podem mudar no passo 4, desde que os dois lados mudem juntos.
+Levantado da prévia em 26/12/2026 e **ligado em 27/12/2026**: a tela de verdade é `servidor/telas/index.html`, feita a partir da prévia, que continua
+sendo o modelo do visual. Para ver as cenas sem música: `python testes/tela/simula.py`.
 
 ### Quem faz o quê
 | Servidor | Tela |
@@ -454,10 +454,13 @@ vazia, o servidor estima o fim pelo ritmo da própria letra.
 - Página, fontes, capas e dados saem do **mesmo endereço e porta**, sem depender de nada da internet.
 - Mensagem com `musica_id` diferente da música na tela é ignorada até chegar a `musica` dela.
 
-### O que falta na tela para ligar (passo 7)
-- [ ] Trocar a música inventada e o relógio de teste por estas mensagens.
-- [ ] Tratar os campos que faltam: hoje a prévia supõe que tudo existe, inclusive capa, tradução e curiosidades.
-- [ ] Esconder o botão de tradução quando nenhum verso tiver tradução. Hoje só some no DRAFT.
-- [ ] NOT SYNCED sem tempo nenhum: encolher a capa alguns segundos depois de reconhecer. Hoje usa o início do primeiro verso.
-- [ ] Mostrar a `fonte` da curiosidade também na faixa da TV, se o dono quiser. Hoje só aparece na tela grande.
-- [ ] Letras fora do alfabeto latino (japonês, russo) usam a fonte do aparelho: as nossas não têm esses caracteres.
+### Como a tela trata o que falta (27/12/2026)
+- Sem capa: o disco de vinil fica no lugar dela, também em miniatura. A capa entra quando chegar.
+- Sem disco, ano, faixa ou duração: some só aquele pedaço. Nome comprido de disco é cortado, o ano nunca.
+- Nenhum verso com tradução: some o botão. Só alguns com: os outros aparecem sozinhos, sem buraco.
+- Sem curiosidades: some a faixa, o solo mostra a capa grande e tocar na capa não faz nada.
+- NOT SYNCED: a capa encolhe 6 s depois de a música aparecer. Na TV, as páginas seguem a duração; sem ela, trocam a cada 30 s.
+- Correção de até 1 s para trás só segura o verso, para ele não ir e voltar.
+- 15 s sem notícia: NO SIGNAL, e a página refaz a ligação. Também refaz ao voltar para a frente.
+- O modo escuro do Android mudava as cores (a moldura creme ficava cinza). A página avisa que já é escura, e o app desliga esse efeito.
+- Pendente: mostrar a `fonte` na faixa da TV, se o dono quiser. Letras fora do alfabeto latino usam a fonte do aparelho; russo conferido no PC.

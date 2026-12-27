@@ -25,8 +25,8 @@ São amostras pequenas, e a vitrola de verdade ainda não foi testada. Para cheg
 leitura lenta do cartão: ver `testes/olaf_caixa`.
 
 ## Rodar o que já existe
-Por enquanto o servidor ouve pelo microfone do computador, reconhece pelo Shazam, busca a capa e a letra ([LRCLIB](https://lrclib.net)) e
-acende o verso certo numa tela provisória. O que toca é aprendido e, na segunda vez, reconhecido sem internet.
+Por enquanto o servidor ouve pelo microfone do computador ou do celular, reconhece pelo Shazam, busca a capa e a letra ([LRCLIB](https://lrclib.net)) e
+acende o verso certo na tela do celular. O que toca é aprendido e, na segunda vez, reconhecido sem internet.
 Precisa de Python 3.12 ou mais novo. O áudio nunca sai do computador: para o Shazam vai só uma impressão dele.
 Normalmente ele fica só na memória; a exceção é a música que ninguém reconhece, logo abaixo.
 
@@ -51,7 +51,7 @@ só o texto. No fim o som é apagado; sem nome, sobra um trecho de 20 segundos p
 | `servidor/` | o servidor, em Python: banco, avisos às telas e formato dos reconhecedores |
 | `app/` | o app do celular (Android 8 ou mais novo): ouve, manda o som ao servidor e mostra a tela dele. Montado por `app/montar.sh`, sem Gradle |
 | `previa/` | desenho das telas (`index.html`) e do painel (`painel.html`), com músicas inventadas. Abra no navegador |
-| `testes/` | os testes de viabilidade e, em `testes/servidor`, os testes do servidor |
+| `testes/` | os testes de viabilidade e, em `testes/servidor`, os testes do servidor. `testes/tela/simula.py` mostra as telas sem música tocando |
 | `catalogo/` | ferramentas para catalogar os discos |
 | `STYLE.md` | guia visual e o formato das mensagens entre servidor e telas |
 
