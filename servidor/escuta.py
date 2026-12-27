@@ -151,8 +151,9 @@ class Escuta:
             self._calou(agora)
             return
         if self._misterio and agora - self._misterio["desde"] >= TRECHO_MAXIMO and not self._misterio["guardado"]:
+            recusadas = self._misterio["recusadas"]
             self._fechar_misterio(agora)              # antes de o som sair da memória. O resto deste som não é guardado
-            self._comecar_misterio(agora, guardado=True)
+            self._comecar_misterio(agora, guardado=True, recusadas=recusadas)
         if self.tocando:
             self.banco.tocou_ate(self.tocando["historico"], self._calado_desde or agora)
             duracao = self.banco.musica(self.tocando["id"])["duracao"]
@@ -171,12 +172,12 @@ class Escuta:
         if not self.tocando and self.canal.estado["estado"] == "ouvindo":
             self.canal.mudar_estado("procurando", microfone=True)
         quando, faixa, relogio, pedido = agora, self._som_desde, time.monotonic(), self._pedido
-        r = await self.servicos.reconhecer(som)
+        r = await self.servicos.reconhecer(som, self._recusa)
         demorou = time.monotonic() - relogio
         if self._som_desde != faixa:
             return  # o som mudou enquanto a resposta vinha
-        if pedido != self._pedido and not r:
-            return  # o dono pediu para ouvir de novo nesse meio tempo: pergunta outra vez já no próximo passo
+        if pedido != self._pedido and (not r or self._recusa(r)):
+            return  # o dono pediu para ouvir de novo, ou recusou esta, nesse meio tempo: pergunta outra vez já no próximo passo
         self._proxima = quando + CONFERIR
         if not r and self._misterio:
             self._misterio["perguntas"] += 1
@@ -194,12 +195,17 @@ class Escuta:
     # --- respostas ---
     def _achou(self, r, som):
         self._nao_sei = self._perdidas = 0
-        id_ = r.musica_id or self.banco.achar_ou_criar(r)
+        nova = not r.musica_id and self.banco.achar(r) is None
+        id_, vezes, impressoes = r.musica_id or self.banco.achar_ou_criar(r), [], {r.impressao} - {None}
         if self.descobridor and self.servicos.pista:
+            if s := self.banco.sem_nome_da_impressao(self.servicos.pista[0]):
+                vezes, impressoes = self.banco.vezes_sem_nome(s["id"]), {self.servicos.pista[0]}
             self.descobridor.apareceu(self.servicos.pista, id_, r)      # já tinha tocado aqui, sem nome
         t, marca = self.tocando, (som.comeco, r.posicao, r.velocidade)
         falhou = not r.musica_id and "biblioteca" in self.servicos.nao_sabem and not self.banco.falta_aprender(id_, r.posicao, r.posicao + JANELA)
         if t and t["id"] == id_:
+            t["impressoes"] |= impressoes
+            t["vezes"] += vezes
             if abs(r.posicao - self._esperada(som.comeco)) > SALTO:
                 # refrão repetido engana: só acredita se a escuta seguinte concordar com o salto
                 antes, self._salto = self._salto, marca
@@ -220,6 +226,7 @@ class Escuta:
             return
         zero = som.comeco - r.posicao / r.velocidade
         comecou = max(self._som_desde, zero)
+        recusadas = self._misterio["recusadas"] if self._misterio and zero <= self._misterio["desde"] + PERTO else []
         if self._misterio and zero <= self._misterio["desde"]:
             self._misterio = None       # o que parecia desconhecido era o começo desta música
         self._fechar_misterio(comecou)
@@ -227,9 +234,12 @@ class Escuta:
         self._esquecer()
         comecou = max(comecou, acabou)
         antes, self._retomar = self._retomar, None
-        mesma = antes and antes[0] == id_ and antes[2] == self._som_desde      # o dono pediu para ouvir de novo, e era ela mesma
+        mesma = antes and antes[0]["id"] == id_ and antes[1] == self._som_desde      # o dono pediu para ouvir de novo, e era ela mesma
         self.tocando = dict(id=id_, marcas=[marca], desde=comecou, pausa=None, dono=False, refazer=False, falhas=int(falhou), serve=bool(r.musica_id),
-                            historico=antes[1] if mesma else self.banco.tocou(id_, comecou, 0, r.quem))
+                            comecou=comecou, nova=nova, impressoes=impressoes, vezes=vezes, trechos=[], recusadas=recusadas,
+                            historico=antes[0]["historico"] if mesma else self.banco.tocou(id_, comecou, 0, r.quem))
+        if mesma:       # se o dono ainda disser que não é, o que veio antes também sai
+            self.tocando.update({k: antes[0][k] for k in ("comecou", "nova", "trechos")}, impressoes=antes[0]["impressoes"] | impressoes, vezes=antes[0]["vezes"] + vezes)
         mensagem = self.banco.mensagem_musica(id_)
         self.canal.tocar(mensagem, r.posicao, som.comeco, r.velocidade, self.banco.musica(id_)["ajuste"])
         log.info("%s: %s, %s, em %.1f s", r.quem, mensagem["titulo"], mensagem["artista"], r.posicao)
@@ -245,14 +255,45 @@ class Escuta:
             return True
         self._pedido, self._pedido_em, self._aviso = self._pedido + 1, agora, None
         if t := self.tocando:
-            self._retomar = t["id"], t["historico"], self._som_desde
-            self._comecar_misterio(t["desde"])
+            self._retomar = t, self._som_desde
+            self._comecar_misterio(t["desde"], recusadas=t["recusadas"])
+        self._perguntar_ja()
+        return True
+
+    def _perguntar_ja(self):
         self._esquecer()
         self._proxima, self._insistiu = 0.0, 0
         self.servicos.adiantar()
         if self._som_desde is not None:
             self.canal.mudar_estado("procurando", microfone=True)
+
+    def nao_e(self, id_):
+        """O dono disse que não é esta que está tocando: ela perde esta vez e o som que a fez aparecer, e não volta enquanto este som durar.
+        A procura recomeça já. Se ninguém souber, o som vai para "Sem nome", que também lembra da recusa. False se já é outra na tela."""
+        t = self.tocando
+        if not t or t["id"] != id_:
+            return False
+        recusadas = t["recusadas"] + [self.banco.recusar(id_)]
+        impressoes, agora = set(t["impressoes"]), self.ouvido.agora
+        for trecho in t["trechos"]:
+            trecho.vale = False
+            impressoes.update(trecho.feitas)
+        log.info("o dono disse que não é: %s, %s", recusadas[-1]["titulo"], recusadas[-1]["artista"])
+        if self.banco.tirar_vez(id_, [t["historico"], *t["vezes"]], impressoes, t["nova"]):
+            if self.busca:
+                self.busca.desistir(id_)
+        self.esquecer_musica(id_)
+        self._pedido, self._aviso, self._retomar = self._pedido + 1, None, None
+        self._comecar_misterio(max(t["comecou"], agora - TRECHO_MAXIMO / 2), recusadas=recusadas)     # com folga, para caber em "Sem nome"
+        self._perguntar_ja()
         return True
+
+    def _recusa(self, r):
+        """Vale o que o dono recusou neste som e, se ele já tinha tocado sem nome, o que recusou naquela vez."""
+        recusadas = (self._misterio or self.tocando or {"recusadas": []})["recusadas"]
+        if self.servicos.pista and (s := self.banco.sem_nome_da_impressao(self.servicos.pista[0])):
+            recusadas = recusadas + self.banco.recusadas(s["id"])
+        return self.banco.recusada(r, recusadas)
 
     # --- o dono diz qual é ---
     def comecou(self, id_):
@@ -276,6 +317,7 @@ class Escuta:
         self._fechar_trecho(comecou)
         self._esquecer()
         self.tocando = dict(id=id_, marcas=[(comecou, 0.0, 1.0)], desde=comecou, pausa=None, dono=True, refazer=True, falhas=0, serve=False,
+                            comecou=comecou, nova=False, impressoes=set(), vezes=[], trechos=[], recusadas=[],
                             historico=self.banco.tocou(id_, comecou, 0, "dono"))
         m = self.banco.mensagem_musica(id_)
         self.canal.tocar(m, 0.0, comecou, 1.0, self.banco.musica(id_)["ajuste"])
@@ -346,8 +388,8 @@ class Escuta:
         self.canal.mudar_estado(estado, microfone=microfone)
 
     # --- som sem nome ---
-    def _comecar_misterio(self, desde, guardado=False):
-        self._misterio = dict(desde=desde, perguntas=0, shazam=False, guardado=guardado)
+    def _comecar_misterio(self, desde, guardado=False, recusadas=()):
+        self._misterio = dict(desde=desde, perguntas=0, shazam=False, guardado=guardado, recusadas=list(recusadas))
 
     def _pausa_no_misterio(self, calado_desde, voltou):
         """Uma pausa separa faixas, mas só depois de 1 minuto: antes disso pode ser uma parada no meio da música."""
@@ -362,7 +404,7 @@ class Escuta:
         amostras, hora = self.ouvido.trecho(m["desde"], fim)
         if amostras is not None and len(amostras) >= MISTERIO * TAXA * 0.9:
             anterior = self._anterior[0] if hora - self._anterior[1] < ANTERIOR else None
-            self.descobridor.guardar(amostras, hora, anterior, falta_shazam=not m["shazam"])
+            self.descobridor.guardar(amostras, hora, anterior, not m["shazam"], m["recusadas"])
 
     async def fechar(self):
         """Ao desligar: o que estava tocando também é guardado."""
@@ -409,7 +451,8 @@ class Escuta:
             amostras, hora = self.ouvido.trecho(max(comeco, t["desde"]), fim)
             if amostras is not None:
                 fraco = t["falhas"] >= FALHAS and not t["serve"] and volume(amostras / 32768) >= self._teto() + BOM
-                self.aprendiz.aprender(Trecho(t["id"], amostras, pos1 + (hora - hora1) * vel, vel, t["refazer"] or fraco))
+                t["trechos"].append(Trecho(t["id"], amostras, pos1 + (hora - hora1) * vel, vel, refazer=t["refazer"] or fraco))
+                self.aprendiz.aprender(t["trechos"][-1])
         return fim
 
     # --- no servidor ---

@@ -1,7 +1,7 @@
 """Aprende o som das músicas que tocaram, em segundo plano, uma de cada vez. Só o pedaço que ainda falta."""
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .ouvido import TAXA
 
@@ -18,6 +18,8 @@ class Trecho:
     posicao: float         # ponto da música na primeira amostra
     velocidade: float      # segundos da música por segundo de som
     refazer: bool = False  # o que já se sabia dela não serviu para reconhecer: este som entra no lugar
+    vale: bool = True      # falso: o dono disse que não era esta música
+    feitas: list = field(default_factory=list)     # as impressões que saíram deste trecho
 
 
 class Aprendiz:
@@ -41,7 +43,7 @@ class Aprendiz:
                 self.fila.task_done()
 
     async def _aprender(self, t):
-        if self.banco.musica(t.musica_id) is None:
+        if not t.vale or self.banco.musica(t.musica_id) is None:
             return
         fim = t.posicao + len(t.amostras) / TAXA * t.velocidade
         for a, b in [(t.posicao, fim)] if t.refazer else self.banco.falta_aprender(t.musica_id, t.posicao, fim):
@@ -56,7 +58,11 @@ class Aprendiz:
             except BaseException:
                 self.banco.descartar_impressao(id_)
                 raise
+            if not t.vale:                                   # recusada enquanto o som era gravado
+                self.banco.descartar_impressao(id_)
+                return
             self.banco.impressao_pronta(id_)
+            t.feitas.append(id_)
             if t.refazer and (n := self.banco.trocar_impressoes(t.musica_id, id_, a, b)):
                 log.info("%d impressões antigas de %s não serviam e saíram", n, self.banco.musica(t.musica_id)["titulo"])
             log.info("aprendi: %s, de %.0f a %.0f s", self.banco.musica(t.musica_id)["titulo"], a, b)

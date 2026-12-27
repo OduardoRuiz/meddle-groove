@@ -66,7 +66,7 @@ class Biblioteca:
                 ponto, dura = i["inicio"] + i["velocidade"] * posicao, self.banco.musica(i["musica_id"])["duracao"]
                 if dura and not 0 <= ponto + len(som.amostras) / som.taxa / 2 <= dura + SOBRA:
                     continue           # o som aprendido vai além da música: este pedaço é da faixa emendada nela
-                return Resultado(self.nome, ponto, i["velocidade"] * velocidade, musica_id=i["musica_id"])
+                return Resultado(self.nome, ponto, i["velocidade"] * velocidade, musica_id=i["musica_id"], impressao=id_)
             if i and pista is None:
                 pista = (id_, posicao, velocidade)
         self.pista = pista

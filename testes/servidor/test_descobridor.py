@@ -7,11 +7,12 @@ from pathlib import Path
 import numpy as np
 
 from servidor.banco import Banco
+from servidor.canal import Canal
 from servidor.conferir import confere, posicao_inicial, sem_repetir
 from servidor.descobridor import Descobridor, gravar
 from servidor.escuta import Escuta
 from servidor.filtro import parece_musica
-from servidor.ouvido import TAXA
+from servidor.ouvido import TAXA, Ouvido
 from servidor.servicos import Resultado, Servicos
 from servidor.servicos.biblioteca import Biblioteca
 
@@ -36,7 +37,7 @@ class Anotador:
     def __init__(self):
         self.guardados = []
 
-    def guardar(self, amostras, hora, anterior, falta_shazam):
+    def guardar(self, amostras, hora, anterior, falta_shazam, recusadas):
         self.guardados.append((round(hora - INICIO), round(len(amostras) / TAXA), anterior, falta_shazam))
 
     def apareceu(self, *_):
@@ -188,8 +189,8 @@ class TesteDescobridor(unittest.IsolatedAsyncioTestCase):
     def ligar(self):
         return Descobridor(self.banco, self.f, self.servicos, self.f, self.pasta, self.f, self.f, relogio=lambda: self.hora)
 
-    async def nova(self, som=None, falta_shazam=False):
-        self.d.guardar(inteiros(musica(90) if som is None else som), self.hora, None, falta_shazam)
+    async def nova(self, som=None, falta_shazam=False, recusadas=()):
+        self.d.guardar(inteiros(musica(90) if som is None else som), self.hora, None, falta_shazam, recusadas)
         await self.d.fechar()
         s = self.banco.proxima_sem_nome(self.hora)
         return s and s["id"]
@@ -269,6 +270,20 @@ class TesteDescobridor(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(i["inicio"], 60 - 39, delta=0.1)       # perguntou pelo meio: 39 s depois do começo
         self.assertEqual((self.banco.musica(i["musica_id"])["titulo"], self.f.vezes), ("Do Shazam", 0))
 
+    async def test_a_que_o_dono_recusou_nao_volta(self):
+        """Nem pela biblioteca, nem pelo Shazam, nem pela letra que já temos, nem pela pesquisa."""
+        shazam = Gabarito(lambda t: ("Canção", 60.0))
+        shazam.nome, shazam.ritmo = "shazam", 0
+        self.servicos = Servicos([shazam], ["shazam"], relogio=lambda: self.hora)
+        self.d = self.ligar()
+        m = self.banco.criar_musica("Canção", "Banda")
+        self.banco.salvar_letra(m, "ok", VERSOS, "auto")
+        self.f.conhece = Resultado("biblioteca", 0.0, musica_id=m)
+        id_ = await self.nova(falta_shazam=True, recusadas=[self.banco.recusar(m)])
+        await self.d.tentar(id_)
+        self.assertEqual((self.banco.sem_nome(id_)["situacao"], self.historico()), ("do_dono", [(None, id_)]))
+        self.assertIn("disse que não é", json.loads(self.banco.sem_nome(id_)["palpite"])["motivo"])
+
     async def test_sem_whisper_guarda_so_o_trecho(self):
         self.d.transcritor = None
         id_ = await self.nova()
@@ -300,13 +315,17 @@ class TesteComABiblioteca(unittest.IsolatedAsyncioTestCase):
             banco, f = Banco(Path(t) / "m.db"), Falsos()
             b = Biblioteca(PROGRAMA, Path(t) / "impressoes", banco)
             d = Descobridor(banco, b, Servicos([], []), f, Path(t) / "sem_nome", None, None)
-            x = compor(21, 80)
+            x, recusada = compor(21, 80), dict(id=99, isrc=None, titulo="Errada", artista="Banda")
             for hora in (INICIO, INICIO + 500):
-                d.guardar(inteiros(x), hora, None, False)
+                d.guardar(inteiros(x), hora, None, False, [recusada] if hora == INICIO else [])
                 await d.fechar()
                 await d.tentar(banco.proxima_sem_nome(1e12)["id"])
             conta = [banco.c.execute(f"SELECT count(*) FROM {n}").fetchone()[0] for n in ("sem_nome", "historico", "impressao")]
             self.assertEqual(conta, [1, 2, 1])
+            escuta = Escuta(Ouvido(), Servicos([b], ["biblioteca"]), banco, Canal())
+            escuta.servicos.pista = (banco.sem_nome(1)["impressao_id"], 0.0, 1.0)       # tocou outra vez: a recusa de antes ainda vale
+            self.assertTrue(escuta._recusa(Resultado("shazam", 0.0, titulo="errada", artista="Banda")))
+            self.assertFalse(escuta._recusa(Resultado("shazam", 0.0, titulo="Agora sei", artista="Banda")))
             som, _ = d._janela(inteiros(x), 0.5)
             self.assertIsNone(await b.reconhecer(som))
             m = banco.criar_musica("Agora sei", "Banda")

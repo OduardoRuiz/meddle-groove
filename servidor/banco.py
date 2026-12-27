@@ -71,6 +71,8 @@ CREATE INDEX verso_sem_traducao ON verso (musica_id) WHERE traducao IS NULL;  --
 """, """
 ALTER TABLE musica ADD COLUMN curiosidades TEXT;     -- em JSON: lista de texto, fonte, link e prova. Já conferidas (servidor/curioso.py)
 ALTER TABLE musica ADD COLUMN curiosidades_em REAL;  -- quando foram procuradas, mesmo sem achar nada
+""", """
+ALTER TABLE sem_nome ADD COLUMN recusadas TEXT;  -- em JSON: as músicas que o dono disse que não são esta (id, isrc, titulo e artista)
 """]
 SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
 CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)
@@ -121,10 +123,13 @@ class Banco:
     def musica(self, musica_id):
         return self._um("SELECT * FROM musica WHERE id = ?", musica_id)
 
-    def achar_ou_criar(self, r):
-        """Id da música de um Resultado: pelo ISRC, que não muda se o dono corrigir o nome, ou pelo título e artista."""
-        m = (r.isrc and self._um("SELECT id FROM musica WHERE isrc = ? ORDER BY id", r.isrc)) or self._um(
+    def achar(self, r):
+        """A música de um Resultado, ou None: pelo ISRC, que não muda se o dono corrigir o nome, ou pelo título e artista."""
+        return (r.isrc and self._um("SELECT id FROM musica WHERE isrc = ? ORDER BY id", r.isrc)) or self._um(
             "SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE ORDER BY id", r.titulo.strip(), r.artista.strip())
+
+    def achar_ou_criar(self, r):
+        m = self.achar(r)
         if m is None:
             return self.criar_musica(r.titulo, r.artista, ano=r.ano, isrc=r.isrc, disco=r.disco, capa_url=r.capa_url)
         self.completar(m["id"], capa_url=r.capa_url)
@@ -176,6 +181,30 @@ class Banco:
     def sem_curiosidades(self, procuradas_antes_de):
         """As que nunca foram procuradas, e as que não deram nada há muito tempo."""
         return self.c.execute("SELECT * FROM musica WHERE curiosidades IS NULL AND coalesce(curiosidades_em, 0) < ? ORDER BY id", (procuradas_antes_de,)).fetchall()
+
+    # --- "não é essa" ---
+    def recusar(self, musica_id):
+        """Como lembrar da música recusada, mesmo que ela saia daqui."""
+        m = self.musica(musica_id)
+        return {k: m[k] for k in ("id", "isrc", "titulo", "artista")}
+
+    def recusada(self, r, recusadas):
+        """O Resultado diz uma das músicas que o dono já disse que não são?"""
+        if not recusadas:
+            return False
+        m = None if r.musica_id else self.achar(r)
+        id_, nome = r.musica_id or (m and m["id"]), r.titulo and (r.titulo.strip().casefold(), r.artista.strip().casefold())
+        return any(id_ == x["id"] or (r.isrc and r.isrc == x["isrc"]) or nome == (x["titulo"].casefold(), x["artista"].casefold()) for x in recusadas)
+
+    def tirar_vez(self, musica_id, historico, impressoes, nova):
+        """O dono disse que não era ela: sai do histórico, e o som que respondeu agora ou foi aprendido nesta vez deixa de ser dela.
+        nova: ela só entrou aqui por causa deste engano. Se nada mais a usa, sai também. Devolve se saiu."""
+        with self.c:
+            self.c.executemany("DELETE FROM historico WHERE musica_id = ? AND id = ?", [(musica_id, h) for h in historico])
+            self.c.executemany("DELETE FROM impressao WHERE musica_id = ? AND id = ?", [(musica_id, i) for i in impressoes])
+            return bool(nova) and self.c.execute(
+                "DELETE FROM musica WHERE id = ?1 AND nome_origem = 'auto' AND letra_origem = 'auto' AND NOT EXISTS (SELECT 1 FROM historico WHERE musica_id = ?1) "
+                "AND NOT EXISTS (SELECT 1 FROM impressao WHERE musica_id = ?1) AND NOT EXISTS (SELECT 1 FROM faixa WHERE musica_id = ?1)", (musica_id,)).rowcount == 1
 
     # --- apagar e desfazer ---
     # Uma foto são as linhas como estavam: [(tabela, linhas)], na ordem em que podem voltar. Os ids voltam os mesmos.
@@ -363,10 +392,10 @@ class Banco:
         return i and i["musica_id"]
 
     # --- músicas sem nome ---
-    def criar_sem_nome(self, ouvida_em, tocou, som, anterior_id=None, falta_shazam=False):
+    def criar_sem_nome(self, ouvida_em, tocou, som, anterior_id=None, falta_shazam=False, recusadas=()):
         with self.c:
-            id_ = self.c.execute("INSERT INTO sem_nome (ouvida_em, tocou, som, anterior_id, falta_shazam) VALUES (?,?,?,?,?)",
-                                 (ouvida_em, tocou, som, anterior_id, int(falta_shazam))).lastrowid
+            id_ = self.c.execute("INSERT INTO sem_nome (ouvida_em, tocou, som, anterior_id, falta_shazam, recusadas) VALUES (?,?,?,?,?,?)",
+                                 (ouvida_em, tocou, som, anterior_id, int(falta_shazam), json.dumps(list(recusadas), ensure_ascii=False) if recusadas else None)).lastrowid
             self.c.execute("INSERT INTO historico (sem_nome_id, inicio, tocou) VALUES (?,?,?)", (id_, ouvida_em, tocou))
         return id_
 
@@ -375,6 +404,13 @@ class Banco:
 
     def sem_nome_da_impressao(self, impressao_id):
         return self._um("SELECT * FROM sem_nome WHERE impressao_id = ?", impressao_id)
+
+    def recusadas(self, sem_nome_id):
+        s = self.sem_nome(sem_nome_id)
+        return json.loads(s["recusadas"] or "[]") if s else []
+
+    def vezes_sem_nome(self, sem_nome_id):
+        return [h["id"] for h in self.c.execute("SELECT id FROM historico WHERE sem_nome_id = ?", (sem_nome_id,))]
 
     def proxima_sem_nome(self, agora):
         return self._um("SELECT * FROM sem_nome WHERE situacao = 'procurando' AND proxima <= ? ORDER BY proxima, id LIMIT 1", agora)
@@ -387,7 +423,9 @@ class Banco:
 
     def juntar_sem_nome(self, repetida, outra):
         """É a mesma música sem nome, que tocou de novo: fica uma só, com as duas vezes no histórico."""
+        todas = {x["id"]: x for x in self.recusadas(repetida) + self.recusadas(outra)}
         with self.c:
+            self.c.execute("UPDATE sem_nome SET recusadas = ? WHERE id = ?", (json.dumps(list(todas.values()), ensure_ascii=False) if todas else None, outra))
             self.c.execute("UPDATE historico SET sem_nome_id = ? WHERE sem_nome_id = ?", (outra, repetida))
             self.c.execute("DELETE FROM sem_nome WHERE id = ?", (repetida,))
 

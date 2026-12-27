@@ -115,6 +115,8 @@ As fontes ficam **no nosso servidor**, não no Google Fonts: a tela precisa abri
 - **Ouvir de novo** [Decidido 27/12/2026]: só a setinha ↻, de 20px, com área de toque de 48px. Em pé, no canto de baixo à direita; deitado, no rodapé,
   logo depois de MIC ACTIVE, com 16px (solto no meio quebrava o desenho).
   Esquece o que está na tela e pergunta na hora (`POST /ouvir`, sem senha). Não apaga nada. Não existe na TV e some em NO SIGNAL.
+- **Não é essa** [Decidido 26/12/2026, feito 27/12/2026]: o sinal ⊘, do mesmo tamanho, ao lado do ↻, só com música na tela. O primeiro toque pergunta
+  NOT THIS SONG? em âmbar por 4 segundos (em pé, no lugar do rodapé); o segundo confirma (`POST /nao_e`, sem senha).
 
 ### Celular deitado [Decidido 26/12/2026]
 - Desenho próprio, não o de pé esticado: capa, música e artista à esquerda; a letra ocupa o resto, até a margem direita. Muda sozinho ao girar.

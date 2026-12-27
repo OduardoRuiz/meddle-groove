@@ -237,6 +237,68 @@ class TesteEscuta(Base):
         await self.tocar(musica(2))
         self.assertEqual(self.canal.estado["estado"], "tocando")
 
+    async def test_nao_e_essa_e_outro_servico_sabe(self):
+        """A biblioteca se engana: sem a recusa, ela responderia de novo e o seguinte nunca seria consultado."""
+        self.montar(lambda t: ("B", t))
+        a = self.banco.achar_ou_criar(Resultado("x", 0, titulo="A", artista="Banda"))
+        errada, boa = self.banco.criar_impressao(60, a), self.banco.criar_impressao(60, a, inicio=100)
+        casa = type("C", (), {"nome": "biblioteca"})()
+
+        async def reconhecer(som):
+            return Resultado("biblioteca", som.comeco - INICIO, 1.0, musica_id=a, impressao=errada)
+        casa.reconhecer = reconhecer
+        self.escuta.servicos = Servicos([casa, self.servico], ["biblioteca", "falso"], relogio=lambda: self.hora)
+        await self.tocar(musica(20))
+        self.assertEqual(self.canal.musica["titulo"], "A")
+        self.assertFalse(self.escuta.nao_e(a + 1))                # a tela mostrava outra
+        self.assertTrue(self.escuta.nao_e(a))
+        self.assertEqual(self.canal.estado["estado"], "procurando")
+        await self.tocar(musica(60), silencio(12))
+        self.assertEqual([h[0] for h in self.historico()], ["B"])
+        self.assertIsNotNone(self.banco.musica(a))                # já existia antes: continua na biblioteca
+        self.assertEqual((self.banco.impressao(errada), self.banco.impressao(boa)["musica_id"]), (None, a))
+
+    async def test_nao_e_essa_e_ninguem_sabe(self):
+        self.montar(lambda t: ("A", t))
+        aprendidos = []
+        self.escuta.aprendiz = type("G", (), {"aprender": staticmethod(aprendidos.append)})
+        await self.tocar(musica(50))
+        self.assertTrue(self.escuta.nao_e(int(self.canal.musica["id"])))
+        self.assertFalse(self.escuta.nao_e(1))                    # segundo pedido seguido
+        await self.tocar(musica(100))
+        self.assertEqual((self.canal.estado["estado"], aprendidos, self.historico()), ("desconhecida", [], []))
+        self.assertEqual(self.banco.c.execute("SELECT count(*) FROM musica").fetchone()[0], 0)      # só existia por engano
+        await self.tocar(silencio(15), musica(30))                # noutra hora, "A" pode ser ela mesmo
+        self.assertEqual(self.canal.estado["estado"], "tocando")
+
+    async def test_nao_e_essa_enquanto_a_resposta_vem(self):
+        self.montar(lambda t: ("A", t))
+        await self.tocar(musica(40))
+        id_, responde = int(self.canal.musica["id"]), self.servico.responde
+
+        def aperta(t):
+            self.servico.responde = responde
+            self.escuta.nao_e(id_)
+            return "A", t
+        self.servico.responde = aperta
+        await self.tocar(musica(60))
+        self.assertNotEqual(self.canal.estado["estado"], "tocando")
+
+    async def test_nao_e_essa_desfaz_o_que_ja_foi_aprendido(self):
+        self.montar(lambda t: ("A", t + (300 if t > 100 else 0)))         # a agulha pulou: o primeiro pedaço já foi aprendido
+        aprendidos = []
+        self.escuta.aprendiz = type("G", (), {"aprender": staticmethod(aprendidos.append)})
+        await self.tocar(musica(220))
+        id_ = int(self.canal.musica["id"])
+        t, = aprendidos
+        t.feitas.append(self.banco.criar_impressao(90, id_))
+        self.escuta.ouvir_de_novo()                               # antes o dono pediu para ouvir de novo, e veio a mesma
+        await self.tocar(musica(2))
+        self.assertEqual(self.canal.estado["estado"], "tocando")
+        self.escuta.nao_e(id_)
+        self.assertFalse(t.vale)
+        self.assertEqual([self.banco.c.execute(f"SELECT count(*) FROM {x}").fetchone()[0] for x in ("impressao", "historico", "musica")], [0, 0, 0])
+
     async def test_ouvir_de_novo_sem_som_nem_microfone(self):
         self.montar(lambda t: None)
         self.assertFalse(self.escuta.ouvir_de_novo())

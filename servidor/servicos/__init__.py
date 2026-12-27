@@ -35,6 +35,7 @@ class Resultado:
     ano: int | None = None
     isrc: str | None = None
     capa_url: str | None = None
+    impressao: int | None = None    # o som aprendido que respondeu, quando foi a biblioteca
 
 
 class EmPausa(Exception):
@@ -77,8 +78,9 @@ class Servicos:
         """Há algum serviço que possa ser consultado agora?"""
         return any(self._livre(s) for s in self.lista)
 
-    async def reconhecer(self, som):
-        """O primeiro que souber responde. Um serviço com defeito não derruba os outros."""
+    async def reconhecer(self, som, recusa=None):
+        """O primeiro que souber responde. Um serviço com defeito não derruba os outros.
+        recusa: função que diz se um Resultado é uma música que o dono já recusou. Vale como "não sei", e o seguinte é consultado."""
         self.todos_responderam, self.nao_sabem, self.volta_em, self.pista = False, set(), None, None
         for s in self.lista:
             if not self._livre(s):
@@ -96,7 +98,7 @@ class Servicos:
                 self._muda(s.nome, "falha", repr(erro))
             else:
                 self._muda(s.nome, "ok")
-                if r is not None:
+                if r is not None and not (recusa and recusa(r)):
                     return r
                 self.nao_sabem.add(s.nome)
                 self.pista = getattr(s, "pista", None) or self.pista

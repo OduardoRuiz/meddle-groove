@@ -57,6 +57,16 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
             raise web.HTTPForbidden()
         return web.Response(status=204 if escuta and escuta.ouvir_de_novo() else 409)
 
+    async def nao_e(pedido):
+        """O botão "não é essa" da tela do celular. Sem senha, como o de ouvir de novo: só mexe na vez que está tocando."""
+        if CABECALHO not in pedido.headers:
+            raise web.HTTPForbidden()
+        try:
+            id_ = int((await pedido.json())["musica"])
+        except (KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest() from None
+        return web.Response(status=204 if escuta and escuta.nao_e(id_) else 409)
+
     async def ao_desligar(_):
         canal.fechar()
         if celular:
@@ -73,7 +83,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
 
     app = web.Application(middlewares=[painel.porteiro] if painel else [])
     app[SINAL] = sinal
-    app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.post("/ouvir", ouvir),
+    app.add_routes([web.get("/", inicio), web.get("/eventos", eventos), web.get("/saude", saude), web.post("/ouvir", ouvir), web.post("/nao_e", nao_e),
                     web.static("/capas", pasta_capas), web.static("/tela", TELAS)])
     if celular:
         app.add_routes([web.post("/som", celular.receber)])

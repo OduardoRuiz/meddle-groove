@@ -51,6 +51,15 @@ class TesteServidor(unittest.IsolatedAsyncioTestCase):
         m = self.banco.criar_musica("Tideline", "The Slow Lanterns")
         self.musica = self.banco.mensagem_musica(m)
 
+    async def test_nao_e_essa(self):
+        pedidos = []
+        app = criar(self.banco, self.canal, Servicos([], []), Path(self.banco.c.execute("PRAGMA database_list").fetchone()[2]).parent / "capas",
+                    escuta=type("E", (), {"nao_e": lambda _, id_: pedidos.append(id_) or id_ == 7})())
+        async with TestClient(TestServer(app)) as site:
+            respostas = [(await site.post("/nao_e", data=corpo, headers=cab)).status for corpo, cab in (
+                ('{"musica": "7"}', {"X-Meddle-Groove": "1"}), ('{"musica": 8}', {"X-Meddle-Groove": "1"}), ("oi", {"X-Meddle-Groove": "1"}), ('{"musica": 7}', {}))]
+        self.assertEqual((respostas, pedidos), ([204, 409, 400, 403], [7, 8]))
+
     async def test_tela_recebe_o_estado_e_acompanha(self):
         r = await self.site.get("/eventos")
         self.assertEqual((await ler(r, 1))[0]["estado"], "espera")

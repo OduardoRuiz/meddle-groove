@@ -36,6 +36,24 @@ class SemServicos:
         pass
 
 
+class EscutaFalsa:
+    """Só para os botões da tela do celular: quem toca some, como no servidor de verdade."""
+    volume_minimo, ouvido = -45, type("O", (), {"fonte": "celular"})
+
+    def __init__(self, canal):
+        self.canal = canal
+
+    def volume(self):
+        return -30
+
+    def ouvir_de_novo(self):
+        self.canal.mudar_estado("procurando", True)
+        return True
+
+    def nao_e(self, id_):
+        return bool(self.canal.musica) and self.canal.musica["id"] == str(id_) and self.ouvir_de_novo()
+
+
 def main():
     origem = Path(sys.argv[1]) if len(sys.argv) > 1 else RAIZ / "dados" / "meddle.db"
     pasta = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -87,7 +105,7 @@ def main():
 
     servicos, busca, fila = SemServicos(), Busca(banco, canal, Path(pasta.name) / "capas"), Fila(banco, canal, pasta.name)
     fila._cota = {"semana": {"resta": .83, "volta": time.time() + 6 * 86400}, "cinco_horas": {"resta": .18, "volta": time.time() + 4000}}
-    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", painel=Painel(banco, canal, pasta.name, busca=busca), fila=fila, busca=busca,
+    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", escuta=EscutaFalsa(canal), painel=Painel(banco, canal, pasta.name, busca=busca), fila=fila, busca=busca,
                 aparelho=lambda: medir(pasta.name) | ({"temperatura": 86} if servicos.mal else {}))
     app.router.add_get("/cena", cena)
     web.run_app(app, host="127.0.0.1", port=8771, print=None)

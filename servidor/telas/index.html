@@ -135,6 +135,11 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #btOuvir.gira svg { animation: volta .9s ease-in-out; }
 @keyframes volta { to { transform: rotate(360deg); } }
 .celular #btOuvir { display: block; } .deitado #btOuvir svg { width: 16px; height: 16px; margin: 2px 0; } .f-semsinal #btOuvir { display: none; }
+/* não é essa: só com música na tela. O primeiro toque pergunta, o segundo confirma */
+#btNao { position: absolute; display: none; align-items: center; justify-content: flex-end; height: 48px; padding: 0 14px; border: 0; background: none; color: var(--text-muted); white-space: nowrap; font-size: 13px; }
+#btNao:focus { outline: none; } #btNao span { display: none; margin: 0 10px; } #btNao.certeza { color: var(--amber-led); } #btNao.certeza span { display: inline; }
+#btNao svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.celular.f-grande #btNao, .celular.f-letra #btNao, .celular.f-curio #btNao { display: flex; } .deitado #btNao svg { width: 16px; height: 16px; } .duvida:not(.deitado) #rodape { visibility: hidden; }
 
 #escuro { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #02070A; opacity: 0; pointer-events: none; transition: opacity 1.2s ease; }
 #moldErro { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: calc(var(--u) * .5) solid var(--status-err); opacity: 0; pointer-events: none; transition: opacity .4s ease; }
@@ -289,6 +294,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   <div id="cantoD" class="canto mono">SYS: ACTIVE</div>
   <div id="rodape" class="mono"><span></span><i><span class="led"></span>Mic active</i></div>
   <button id="btOuvir" type="button" aria-label="Ouvir de novo" title="Ouvir de novo"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5"/><path d="M20 3.5v5h-5"/></svg></button>
+  <button id="btNao" class="mono" type="button" aria-label="Não é essa música" title="Não é essa"><span>Not this song?</span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 18L18 6"/></svg></button>
   <div id="escuro"></div>
   <div id="moldErro"></div>
 </div>
@@ -497,6 +503,9 @@ function lugarOuvir() {
   var b = $('#btOuvir').style, r = $('#rodape').getBoundingClientRect();
   b.top = px((r.top + r.bottom) / 2 - 24);
   b.left = px(L.dt ? r.right + 1.6 * L.u - 14 : L.ox + 95 * L.u - 34);
+  var n = $('#btNao').style; n.top = b.top;
+  if (L.dt) n.left = px(parseFloat(b.left) + 42); else n.right = px($('#palco').offsetWidth - parseFloat(b.left) - 4);
+  $('#btNao').style.flexDirection = L.dt ? 'row-reverse' : 'row';
 }
 function lugar(s, x, y) { var e = $(s).style; e.left = px(x); e.top = px(y); }
 /* título comprido: diminui até a maior palavra caber e não passar de 2 linhas */
@@ -720,6 +729,7 @@ function ligar() {
   canal.onmessage = function (e) {
     var m = JSON.parse(e.data);
     vivo = seg();
+    if (duvida && (m.tipo === 'estado' || m.tipo === 'musica') && (!mMusica || (m.musica_id || m.id) !== duvida.id)) semCerteza();
     if (m.tipo === 'musica') { m.txt = e.data; mMusica = m; }
     else if (m.tipo === 'posicao') { m.chegou = seg(); mPos = m; }
     else if (m.tipo === 'estado') {
@@ -746,6 +756,16 @@ $('#btTrad').onclick = trocaTrad;
 $('#btOuvir').onclick = function () {
   var b = this; b.classList.remove('gira'); void b.offsetWidth; b.classList.add('gira'); b.blur();
   fetch('/ouvir', { method: 'POST', headers: { 'X-Meddle-Groove': '1' } }).catch(function () {});   /* sem servidor, a tela já mostra NO SIGNAL */
+};
+/* "não é essa": tira o nome desta vez e procura outra. O id vai junto: se a música mudou nesse instante, o servidor não faz nada */
+var duvida = null;
+function semCerteza() { if (duvida) clearTimeout(duvida.t); duvida = null; $('#btNao').classList.remove('certeza'); document.body.classList.remove('duvida'); }
+$('#btNao').onclick = function () {
+  this.blur();
+  if (!mMusica) return;
+  if (!duvida || duvida.id !== mMusica.id) { semCerteza(); this.classList.add('certeza'); document.body.classList.add('duvida'); duvida = { id: mMusica.id, t: setTimeout(semCerteza, 4000) }; return; }
+  var id = duvida.id; semCerteza();
+  fetch('/nao_e', { method: 'POST', headers: { 'X-Meddle-Groove': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ musica: id }) }).catch(function () {});
 };
 /* celular: com a letra passando, tocar na capa abre e fecha a curiosidade. Sem letra, tocar em qualquer lugar mostra uma de cada vez e volta ao nome */
 document.addEventListener('click', function (e) {

@@ -125,12 +125,12 @@ class Descobridor:
             sobra.unlink()
 
     # --- chamado pela escuta ---
-    def guardar(self, amostras, hora, anterior_id, falta_shazam):
-        t = asyncio.create_task(self._guardar(amostras, hora, anterior_id, falta_shazam))
+    def guardar(self, amostras, hora, anterior_id, falta_shazam, recusadas=()):
+        t = asyncio.create_task(self._guardar(amostras, hora, anterior_id, falta_shazam, recusadas))
         self._guardando.add(t)
         t.add_done_callback(self._guardando.discard)
 
-    async def _guardar(self, amostras, hora, anterior_id, falta_shazam):
+    async def _guardar(self, amostras, hora, anterior_id, falta_shazam, recusadas):
         try:
             minutos = len(amostras) / TAXA / 60
             if not await asyncio.to_thread(parece_musica, amostras):
@@ -138,7 +138,7 @@ class Descobridor:
                 return
             nome = f"{int(hora * 1000)}.wav"
             await asyncio.to_thread(gravar, self.pasta / nome, amostras)
-            id_ = self.banco.criar_sem_nome(hora, len(amostras) / TAXA, nome, anterior_id, falta_shazam)
+            id_ = self.banco.criar_sem_nome(hora, len(amostras) / TAXA, nome, anterior_id, falta_shazam, recusadas)
             log.info("música sem nome %d guardada: %.1f min", id_, minutos)
         except Exception as erro:
             log.warning("não guardei a música sem nome: %r", erro)
@@ -198,12 +198,18 @@ class Descobridor:
         x = som[i:i + CONSULTA * TAXA]
         return Som(x.astype(np.float32) / 32768, TAXA, 0.0), i / TAXA
 
+    def _recusada(self, id_, r):
+        """O dono já disse que esta sem nome não é aquela música?"""
+        return self.banco.recusada(r, self.banco.recusadas(id_))
+
     async def _ja_tocou(self, id_, som):
         """A mesma música pode ter tocado antes, com ou sem nome. Duas de três escutas precisam concordar."""
         vistas = {}
         for parte in ONDE:
             janela, em = self._janela(som, parte)
             r = await self.biblioteca.reconhecer(janela)
+            if r and self._recusada(id_, r):
+                continue
             if r:
                 vistas.setdefault(("musica", r.musica_id), []).append(r.posicao - em * r.velocidade)
             elif self.biblioteca.pista and (outra := self.banco.sem_nome_da_impressao(self.biblioteca.pista[0])):
@@ -243,7 +249,7 @@ class Descobridor:
         if not respondeu:
             raise Adiar(60)      # sem internet, em pausa, ou a escuta acabou de usar
         self.banco.mudar_sem_nome(id_, falta_shazam=0)
-        if r is None or self.banco.sem_nome(id_) is None:
+        if r is None or self.banco.sem_nome(id_) is None or self._recusada(id_, r):
             return False
         musica = self.banco.achar_ou_criar(r)
         self._batizar(id_, musica, r.posicao - em * r.velocidade, "shazam")
@@ -282,7 +288,7 @@ class Descobridor:
         if not pedacos:
             self._deixar_para_o_dono(id_, dict(motivo="não deu para entender a letra" if self.transcritor else "sem o Whisper"))
             return
-        letras = self.banco.letras()
+        letras = {m: letra for m, letra in self.banco.letras().items() if not self._recusada(id_, Resultado("letra", 0.0, musica_id=m))}
         nossa = await asyncio.to_thread(lambda: next((m for m, letra in letras.items() if confere(pedacos, letra)), None))
         if nossa:
             versos = [dict(v) for v in self.banco.versos(nossa)]
@@ -296,6 +302,9 @@ class Descobridor:
             self._deixar_para_o_dono(id_, dict(motivo="a pesquisa não achou"))
             return
         titulo, artista = achado
+        if self._recusada(id_, Resultado("letra", 0.0, titulo=titulo, artista=artista)):
+            self._deixar_para_o_dono(id_, dict(motivo="a pesquisa só achou a que você disse que não é"))
+            return
         palpite = dict(titulo=titulo, artista=artista)
         letra = await self.busca.letra_de(titulo, artista)
         situacao, versos, duracao = letra or ("sem_letra", [], None)
