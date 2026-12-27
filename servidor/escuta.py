@@ -11,6 +11,7 @@ log = logging.getLogger(__name__)
 JANELA = 12          # segundos de som para reconhecer
 PAUSA = 1.5          # silêncio que separa duas faixas
 SILENCIO = 10        # silêncio que encerra a música
+QUIETO = 0.15        # com menos som que isso nos últimos 10 s é silêncio, mesmo com um barulhinho no meio
 VARIACAO = 1.8       # abaixo disso é ruído parado, como ventilador
 PRESENCA = 0.6       # parte dos 12 s que precisa ter som, para não perguntar por uma porta batendo
 SALTO = 2.0          # diferença de posição que só vale depois de confirmada
@@ -73,6 +74,9 @@ class Escuta:
         if self._som_desde is None or calado >= SILENCIO:
             self._parar("espera", microfone=True)
             self._som_desde = None
+            return
+        if presenca(self.ouvido.ultimos(SILENCIO).amostras, self.volume_minimo) < QUIETO:
+            self._parar("espera", microfone=True)
             return
         if self.tocando:
             self.banco.tocou_ate(self.tocando["historico"], self._calado_desde or agora)
