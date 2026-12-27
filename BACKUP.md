@@ -24,11 +24,11 @@ O nome diz a data, a hora e o tipo: `2026-12-27_04-00-12-auto.zip`.
 | `auto` | todo dia às 04:00. Se o aparelho estava desligado, uns 2 minutos depois de ligar | 7 | nomes, letras, traduções, curiosidades, histórico, capas, músicas sem nome, documentos fora do Git e a chave que assina o app |
 | `manual` | botão "Fazer backup agora" | 5 | o mesmo |
 | `antes` | sozinho, antes de cada restauração | 5 | o mesmo |
-| `sons` | uma vez por semana | 2 | só o som aprendido das músicas |
+| `sons` | uma vez por semana, junto com o das 04:00 | 2 | só o som aprendido das músicas |
 
 - O servidor apaga os mais velhos. Se o backup da casa **espelhar** a pasta (apagar lá o que sumiu aqui), ele guarda só esses. Para ter um
   histórico maior, copie sem apagar e limpe por conta própria.
-- **Tamanho em 27/12/2026, com 63 músicas:** cerca de 25 MB cada um; o de sons deve ficar perto de 15 MB. Cresce com as capas e com as músicas sem nome.
+- **Tamanho em 27/12/2026, com 64 músicas:** 25 MB cada um, e o de sons 4 MB. Cresce com as capas e com as músicas sem nome.
 - **Guarde em lugar privado:** os `.zip` não têm senha, e dentro vão os documentos da casa e a chave que assina o app do celular.
 
 **Ficam de fora:** a senha do painel e a chave do ajudante (cada aparelho cria as suas), o registro das chamadas ao Gemini (`dados/registro-agy/`), o
@@ -62,4 +62,6 @@ Se o arquivo estiver estragado, nada muda.
 4. Do `.zip`, tire à mão o que o Restaurar não mexe: `documentos/` vai para a pasta do projeto, e `app/` para `dados/app/`.
 5. Copie de novo a chave do ajudante para o PC que traduz.
 
-Sem o arquivo de `sons`, nada se perde de nomes, letras ou histórico: só o som é aprendido outra vez, conforme as músicas tocam.
+**Leve também o `sons`.** Sem ele, nomes, letras e histórico voltam, mas o som precisa ser aprendido de novo:
+- música que o Shazam conhece: volta a ser aprendida conforme toca;
+- música que só a biblioteca conhecia, como as que você nomeou: aparece como "Sem nome" até você dizer qual é.

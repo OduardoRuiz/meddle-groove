@@ -86,6 +86,10 @@ class TesteCopias(Base):
             self.hora += 86400
         self.assertEqual((self.tipos().count("auto"), self.tipos().count("sons")), (7, 1))
         self.assertEqual(self.copias._vencidas(), ["auto", "sons"])
+        await self.copias.fazer("sons")
+        ultimo = self.hora
+        dias = [d for d in range(1, 9) for self.hora in [ultimo + d * 86400] if "sons" in self.copias._vencidas()]
+        self.assertEqual(dias[0], 7)
 
     async def test_segundo_lugar_fora_do_ar_recebe_depois(self):
         self.outra.write_text("não é pasta")
@@ -131,6 +135,9 @@ class TesteCopias(Base):
 
     async def test_em_outro_aparelho_os_sons_voltam(self):
         nome = await self.copias.fazer()
+        with self.banco() as b:                              # aprendeu mais entre uma cópia e outra: os sons vão além do banco restaurado
+            for _ in range(4):
+                b.criar_impressao(30)
         await self.copias.fazer("sons")
         guardadas = self.copias.pasta
         self.dados = self.raiz / "caixa"
@@ -141,6 +148,8 @@ class TesteCopias(Base):
             pass
         self.copias.aplicar()
         self.assertEqual((self.titulos(), (self.dados / "impressoes" / "data.mdb").read_text()), (["Tideline"], "sons"))
+        with self.banco() as b:
+            self.assertEqual(b.criar_impressao(30), 5)
 
     async def test_copia_estragada_nao_muda_nada(self):
         nome = await self.copias.fazer()
