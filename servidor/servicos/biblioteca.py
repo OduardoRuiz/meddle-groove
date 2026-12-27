@@ -19,6 +19,9 @@ def achar_programa(pasta):
     return caminho if caminho.is_file() else None
 
 
+SOBRA = 10      # segundos além da duração conhecida que ainda podem ser da música
+
+
 class Biblioteca:
     nome = "biblioteca"
 
@@ -59,7 +62,10 @@ class Biblioteca:
         for id_, _nota, _acertos, posicao, velocidade in await self.candidatas(som):
             i = self.banco.impressao(id_)
             if i and i["musica_id"]:   # o Olaf pode conhecer impressões sem nome ou que já não existem aqui
-                return Resultado(self.nome, i["inicio"] + i["velocidade"] * posicao, i["velocidade"] * velocidade, musica_id=i["musica_id"])
+                ponto, dura = i["inicio"] + i["velocidade"] * posicao, self.banco.musica(i["musica_id"])["duracao"]
+                if dura and not 0 <= ponto + len(som.amostras) / som.taxa / 2 <= dura + SOBRA:
+                    continue           # o som aprendido vai além da música: este pedaço é da faixa emendada nela
+                return Resultado(self.nome, ponto, i["velocidade"] * velocidade, musica_id=i["musica_id"])
             if i and pista is None:
                 pista = (id_, posicao, velocidade)
         self.pista = pista

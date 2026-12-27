@@ -33,7 +33,7 @@ def main():
     canal, ouvido = Canal(), Ouvido()
     busca = Busca(banco, canal, dados / "capas")
     descobridor = biblioteca and Descobridor(banco, biblioteca, servicos, busca, dados / "sem_nome", *(
-        (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"], dados)) if "letra" in c["reconhecimento"]["ordem"] else (None, None)))
+        (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])) if "letra" in c["reconhecimento"]["ordem"] else (None, None)))
     microfone = Microfone(ouvido, c["microfone"]["nome"])
     escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: microfone.ligado, busca, aprendiz, descobridor)
     tarefas = [microfone.rodar, escuta.rodar, *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])] if c["microfone"]["ligado"] else []

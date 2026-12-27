@@ -141,7 +141,7 @@ class Falsos:
 
     def __init__(self):
         self.pista, self.conhece, self.pedidos, self.vezes = None, None, [], 0
-        self.achado, self.letra, self.erro = ("Canção", "Banda"), (VERSOS, "\n".join(DITO)), None
+        self.achado, self.letra, self.erro = ("Canção", "Banda"), ("ok", VERSOS, 110.0), None
         self.partes = [[[v["inicio"] - 10, v["fim"] - 10, v["original"]] for v in VERSOS[n:n + 3]] for n in (0, 3, 6)]
 
     async def reconhecer(self, som):
@@ -206,12 +206,13 @@ class TesteDescobridor(unittest.IsolatedAsyncioTestCase):
         m, = self.banco.c.execute("SELECT * FROM musica")
         i, = self.banco.c.execute("SELECT * FROM impressao")
         self.assertEqual((m["titulo"], m["disco"], i["musica_id"]), ("Canção", "Disco", m["id"]))
+        self.assertEqual((m["letra"], m["duracao"], self.banco.versos(m["id"])[0]["inicio"]), ("ok", 110.0, 20.0))    # a versão que deu a posição
         self.assertAlmostEqual(i["inicio"], 10, delta=0.1)
         self.assertEqual((self.historico(), self.arquivos(), len(self.f.pedidos)), ([(m["id"], None)], [], 1))
 
     async def test_resposta_errada_vira_palpite(self):
         id_ = await self.nova()
-        self.f.letra = (VERSOS, "outra letra que não tem nenhuma relação com o que foi cantado")
+        self.f.letra = ("ok", [dict(v, original="outra letra sem nenhuma relação") for v in VERSOS], 110.0)
         await self.d.tentar(id_)
         s = self.banco.sem_nome(id_)
         self.assertEqual((s["situacao"], json.loads(s["palpite"])["titulo"], s["som"]), ("do_dono", "Canção", None))
@@ -220,7 +221,7 @@ class TesteDescobridor(unittest.IsolatedAsyncioTestCase):
 
     async def test_posicao_incerta_fica_para_o_dono(self):
         id_ = await self.nova()
-        self.f.letra = ([dict(v, inicio=v["inicio"] * (1 + n)) for n, v in enumerate(VERSOS)], "\n".join(DITO))
+        self.f.letra = ("ok", [dict(v, inicio=v["inicio"] * (1 + n)) for n, v in enumerate(VERSOS)], 110.0)
         await self.d.tentar(id_)
         self.assertIn("posição", json.loads(self.banco.sem_nome(id_)["palpite"])["motivo"])
 
@@ -302,6 +303,36 @@ class TesteComABiblioteca(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r.musica_id, m)
             self.assertAlmostEqual(r.posicao, 64.0, delta=0.2)
             self.assertEqual([h["musica_id"] for h in banco.c.execute("SELECT * FROM historico")], [m, m])
+            banco.fechar()
+
+    async def test_faixas_emendadas_nao_ficam_com_o_mesmo_nome(self):
+        with tempfile.TemporaryDirectory() as t:
+            banco, f = Banco(Path(t) / "m.db"), Falsos()
+            b = Biblioteca(PROGRAMA, Path(t) / "impressoes", banco)
+            d = Descobridor(banco, b, Servicos([], []), f, Path(t) / "sem_nome", f, f)
+            x, y = compor(31, 100), compor(32, 90)
+            f.letra = ("ok", VERSOS, 100.0)
+            f.partes = [[[v["inicio"], v["fim"], v["original"]] for v in VERSOS[n:n + 3]] for n in (3, 6)] + [[]]    # só a primeira foi entendida
+
+            async def transcrever(arquivos):
+                return [[[a - i, c - i, dito] for a, c, dito in p] for p, i in zip(f.partes, (40, 80, 120))]
+            d.transcritor = type("W", (), {"transcrever": staticmethod(transcrever)})
+            d.guardar(inteiros(np.concatenate([x, y])), INICIO, None, False)
+            await d.fechar()
+            await d.tentar(1)
+            m, = banco.c.execute("SELECT * FROM musica")
+
+            async def quem(som):
+                r = await b.reconhecer(d._janela(inteiros(som), 0.5)[0])
+                return r and r.musica_id
+            self.assertEqual((await quem(x), await quem(y)), (m["id"], None))
+            f.achado = None      # a segunda, sozinha, vira outra, sem nome
+            d.guardar(inteiros(y), INICIO + 900, None, False)
+            await d.fechar()
+            await d.tentar(banco.proxima_sem_nome(1e12)["id"])
+            self.assertEqual([(h["musica_id"], h["sem_nome_id"] is None) for h in banco.c.execute("SELECT * FROM historico ORDER BY id")], [(m["id"], True), (None, False)])
+            self.assertIsNone(await quem(y))
+            self.assertIsNotNone(b.pista)
             banco.fechar()
 
 

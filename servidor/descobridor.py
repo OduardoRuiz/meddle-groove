@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import wave
 from pathlib import Path
@@ -93,10 +94,10 @@ class Pesquisa:
         self.programa, self.pasta = programa, Path(pasta)
 
     @classmethod
-    def achar(cls, c, dados):
+    def achar(cls, c):
         costume = Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"
         programa = c["agy"] or shutil.which("agy") or (costume if costume.is_file() else None)
-        return cls(programa, dados / "vazia") if programa else None
+        return cls(programa, Path(tempfile.gettempdir()) / "meddle_groove_vazia") if programa else None
 
     async def procurar(self, texto):
         """(título, artista), ou None se não achou."""
@@ -210,6 +211,10 @@ class Descobridor:
         for (tipo, qual), inicios in vistas.items():
             if len(inicios) < 2:
                 continue
+            if tipo == "sem_nome":      # tamanhos bem diferentes: uma delas pode ser duas faixas emendadas
+                a, b = len(som) / TAXA, self.banco.sem_nome(qual)["tocou"]
+                if min(a, b) < 0.7 * max(a, b):
+                    continue
             if tipo == "musica":
                 self._batizar(id_, qual, sorted(inicios)[len(inicios) // 2], "biblioteca")
             else:
@@ -293,10 +298,11 @@ class Descobridor:
         titulo, artista = achado
         palpite = dict(titulo=titulo, artista=artista)
         letra = await self.busca.letra_de(titulo, artista)
-        if not letra or not confere(pedacos, letra[1]):
+        situacao, versos, duracao = letra or ("sem_letra", [], None)
+        if not letra or not confere(pedacos, "\n".join(v["original"] for v in versos)):
             self._deixar_para_o_dono(id_, palpite | dict(motivo="a letra não bateu" if letra else "sem letra para conferir"))
             return
-        inicio = posicao_inicial([x for p in partes for x in p], letra[0]) if letra[0] else 0.0
+        inicio = posicao_inicial([x for p in partes for x in p], versos) if situacao == "ok" else 0.0
         if inicio is None:      # com a posição errada, a letra passaria fora do tempo
             self._deixar_para_o_dono(id_, palpite | dict(motivo="a letra bateu, mas não a posição"))
             return
@@ -309,6 +315,9 @@ class Descobridor:
             return
         r = Resultado("letra", 0.0, titulo=titulo, artista=artista, disco=disco, ano=ano, capa_url=capa)
         musica = self.banco.achar_ou_criar(r)
+        self.banco.completar(musica, duracao=duracao)
+        if self.banco.musica(musica)["letra"] == "sem_letra":      # a mesma versão que deu a posição, para a letra andar no tempo
+            self.banco.salvar_letra(musica, situacao, versos, "auto")
         self._batizar(id_, musica, inicio, "letra")
         self.busca.pedir(musica, r)
 

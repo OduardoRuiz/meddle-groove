@@ -32,6 +32,15 @@ async def pegar(url, parametros=None):
             return r.status, bytes(dados)
 
 
+def _ler(achada):
+    """(situação, versos) de uma resposta da LRCLIB."""
+    if versos := ler_lrc(achada.get("syncedLyrics") or "", achada["duration"]):
+        return "ok", versos
+    if versos := [{"original": v.strip()} for v in (achada.get("plainLyrics") or "").splitlines() if v.strip()]:
+        return "sem_tempo", versos
+    return ("instrumental" if achada.get("instrumental") else "sem_letra"), []
+
+
 class Busca:
     def __init__(self, banco, canal, pasta_capas, pegar=pegar, relogio=time.time, intervalo=INTERVALO):
         self.banco, self.canal, self.pasta = banco, canal, Path(pasta_capas)
@@ -86,14 +95,8 @@ class Busca:
             log.info("sem letra na LRCLIB: %s, %s", m["titulo"], m["artista"])
             return False
         self.banco.completar(musica_id, duracao=achada["duration"])
-        versos = ler_lrc(achada.get("syncedLyrics") or "", achada["duration"])
-        if versos:
-            situacao = "ok"
-        elif achada.get("plainLyrics"):
-            situacao, versos = "sem_tempo", [{"original": v.strip()} for v in achada["plainLyrics"].splitlines() if v.strip()]
-        elif achada.get("instrumental"):
-            situacao = "instrumental"
-        else:
+        situacao, versos = _ler(achada)
+        if situacao == "sem_letra":
             return False
         log.info("letra: %s, %d versos (%s)", m["titulo"], len(versos), situacao)
         return self.banco.salvar_letra(musica_id, situacao, versos, "auto")
@@ -112,12 +115,10 @@ class Busca:
             return json.loads(dados)
 
     async def letra_de(self, titulo, artista):
-        """A letra que a LRCLIB tem com esse nome: (versos com tempo, letra corrida), ou None."""
+        """A letra que a LRCLIB tem com esse nome: (situação, versos, duração), ou None."""
         achada = escolher(await self._procurar(titulo_base(titulo), artista), titulo, artista)
-        if not achada or not (achada.get("syncedLyrics") or achada.get("plainLyrics")):
-            return None
-        versos = ler_lrc(achada.get("syncedLyrics") or "", achada["duration"])
-        return versos, achada.get("plainLyrics") or "\n".join(v["original"] for v in versos)
+        situacao, versos = _ler(achada) if achada else ("sem_letra", [])
+        return (situacao, versos, achada["duration"]) if versos else None
 
     async def capa_de(self, titulo, artista):
         """(endereço da capa, disco, ano) no iTunes. Tudo None se ele não tiver exatamente esta música."""
