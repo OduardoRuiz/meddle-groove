@@ -24,8 +24,8 @@ class TesteMadrugada(unittest.TestCase):
     def as_(self, hora, dia=27, minuto=0):
         self.hora = datetime(2026, 12, dia, hora, minuto).timestamp()
 
-    def ligar(self, traducoes=2, curiosidades=1):
-        self.noite = Madrugada(self.pasta / "madrugada.json", 2, 6, {TRADUCAO: traducoes, CURIOSIDADES: curiosidades}, 30, relogio=lambda: self.hora)
+    def ligar(self, traducoes=2):
+        self.noite = Madrugada(self.pasta / "madrugada.json", 2, 6, {TRADUCAO: traducoes}, 30, relogio=lambda: self.hora)
         self.fila = Fila(self.banco, self.canal, self.pasta, relogio=lambda: self.hora, madrugada=self.noite)
         self.cota()
 
@@ -43,16 +43,17 @@ class TesteMadrugada(unittest.TestCase):
             return None
         servico, m = achou[0], achou[1]["id"]
         self.fila._fora[servico, m] = self.hora + 9e9
-        if not self.fila._na_vez(servico, m):
+        if servico == TRADUCAO and m != self.fila._na_tela():
             self.noite.contar(servico)
         return servico, m
 
-    def test_de_dia_so_a_traducao_da_que_toca(self):
-        a, _ = self.musica("A"), self.musica("B")
-        self.assertIsNone(self.pegar())
+    def test_de_dia_a_traducao_da_que_toca_e_as_curiosidades(self):
+        a, b = self.musica("A"), self.musica("B")
         self.canal.tocar(self.banco.mensagem_musica(a), 1.0, 0.0)
         self.assertEqual(self.pegar(), (TRADUCAO, a))
-        self.assertIsNone(self.pegar())                                  # nem as curiosidades dela
+        self.assertEqual(self.pegar(), (CURIOSIDADES, a))                # logo depois da tradução, as curiosidades dela
+        self.assertEqual(self.pegar(), (CURIOSIDADES, b))                # e depois as das outras; a tradução de B espera a noite
+        self.assertIsNone(self.pegar())
         self.assertIsNone(self.fila.saude()["madrugada"]["ultima"])      # e não entra na conta da noite
 
     def test_de_noite_ate_o_limite_mesmo_religando(self):
@@ -62,20 +63,21 @@ class TesteMadrugada(unittest.TestCase):
         self.cota()
         self.assertEqual([self.pegar()[0] for _ in range(2)], [TRADUCAO] * 2)
         self.ligar()
-        self.assertEqual(self.pegar()[0], CURIOSIDADES)
+        self.assertEqual([self.pegar()[0] for _ in range(4)], [CURIOSIDADES] * 4)      # sem limite
         self.assertIsNone(self.pegar())
         self.assertEqual(self.fila.saude()["madrugada"]["motivo"], "limite")
         self.as_(2, dia=28)
         self.cota()
         self.assertEqual(self.pegar()[0], TRADUCAO)                      # outra noite, outra conta
-        self.assertEqual(self.noite.saude(None)["ultima"], {"dia": "2026-12-28", "saiu": {TRADUCAO: 1, CURIOSIDADES: 0}})
+        self.assertEqual(self.noite.saude(None)["ultima"], {"dia": "2026-12-28", "saiu": {TRADUCAO: 1}})
 
     def test_para_na_hora_e_na_cota(self):
         self.musica("A")
         for hora, minuto, semana, cinco, motivo in ((1, 59, .8, .9, "fora_da_hora"), (6, 0, .8, .9, "fora_da_hora"), (3, 0, .3, .9, "cota_baixa"), (3, 0, .8, .1, "cota_baixa"), (5, 59, .31, .11, "")):
             self.as_(hora, minuto=minuto)
             self.cota(semana, cinco)
-            self.assertEqual((self.fila.saude()["madrugada"]["motivo"], bool(self.fila._proxima())), (motivo, not motivo), (hora, semana, cinco))
+            sai = self.fila._proxima()
+            self.assertEqual((self.fila.saude()["madrugada"]["motivo"], sai and sai[0]), (motivo, {"": TRADUCAO, "fora_da_hora": CURIOSIDADES}.get(motivo)), (hora, semana, cinco))
         self.as_(3)
         self.cota()
         self.hora += COTA_VELHA                                          # número velho não vale

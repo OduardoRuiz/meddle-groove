@@ -521,14 +521,14 @@ function estado(s) {
   return s.estado === 'ok' ? ['', 'Funcionando'] : s.estado === 'pausa' ? ['meio', 'Em pausa, volta sozinho'] : s.estado === 'falha' ? ['ruim', 'Falhou na última vez' + (s.desde ? ', ' + deQuando(s.desde) : '')] :
     s.estado === 'nao_instalado' ? ['fora', 'Não instalado'] : ['fora', 'Ainda não foi preciso'];
 }
-function doGemini(faltam) {
-  var a = S.ajudante, n = a && a.madrugada;
-  if (a && a.ligado && n && n.motivo && faltam) return n.motivo === 'cota_baixa' ? ['meio', 'Parado, cota baixa'] : ['', (n.motivo === 'sem_cota_conhecida' ? 'Esperando a cota, ' : 'De madrugada, ') + (faltam === 1 ? 'falta 1 música' : 'faltam ' + faltam + ' músicas')];
+function doGemini(faltam, qualquerHora) {
+  var a = S.ajudante, n = a && a.madrugada, motivo = n && (qualquerHora ? n.sem_cota : n.motivo);
+  if (a && a.ligado && motivo && faltam) return motivo === 'cota_baixa' ? ['meio', 'Parado, cota baixa'] : ['', (motivo === 'sem_cota_conhecida' ? 'Esperando a cota, ' : 'De madrugada, ') + (faltam === 1 ? 'falta 1 música' : 'faltam ' + faltam + ' músicas')];
   return !a ? ['fora', 'Não instalado'] : !a.ligado ? ['meio', faltam ? 'Esperando o PC, ' + plural(faltam, 'música', 'músicas') : 'Esperando o PC'] : faltam ? ['', 'Trabalhando, ' + (faltam === 1 ? 'falta 1 música' : 'faltam ' + faltam + ' músicas')] : ['', 'Em dia'];
 }
 function daMadrugada(n) {
   var u = n.ultima, s = u && u.saiu;
-  return '<p class="recado" style="margin-top:14px">Traduções e curiosidades saem das ' + n.hora + 'h às ' + n.ate + 'h. De dia, só a tradução da música na tela.' + (u ? ' Na última noite: ' + plural(s['tradução'], 'tradução', 'traduções') + ' e ' + plural(s.curiosidades, 'música', 'músicas') + ' com curiosidades.' : '') + '</p>';
+  return '<p class="recado" style="margin-top:14px">Traduções saem das ' + n.hora + 'h às ' + n.ate + 'h; de dia, só a da música na tela. Curiosidades saem a qualquer hora.' + (u ? ' Na última noite: ' + plural(s['tradução'], 'tradução', 'traduções') + '.' : '') + '</p>';
 }
 var SERVICOS = {      /* nome, para que serve, o que acontece sem ele */
   biblioteca: ['Biblioteca', 'Reconhece as músicas que já tocaram aqui, sem internet', 'As músicas daqui dependem do Shazam.'],
@@ -643,7 +643,7 @@ function saude() {
     '<section class="bloco"><h2>Cota do Gemini</h2>' + (daCota.length ? '<div class="meds">' + daCota.map(med).join('') + '</div>' : nada('Ainda não sei.', 'O número chega quando o PC do Gemini está ligado.')) + (a.madrugada ? daMadrugada(a.madrugada) : '') + '</section>' +
     '<section class="bloco"><div class="topo"><h2>Quem reconhece a música</h2>' + (D.liberado ? '<button class="botao" data-ac="testa"' + (testando ? ' disabled' : '') + '>' + (testando ? 'Testando…' : 'Testar serviços') + '</button>' : '<button class="botao" data-ac="entra">Entrar para alterar</button>') + '</div><p class="recado">Consultados nesta ordem, até um acertar.</p><div class="linhas">' + servicos().map(function (s, i) { return serv(s, i + 1); }).join('') + '</div></section>' +
     '<section class="bloco"><h2>Quem completa o resto</h2><div class="linhas">' + S.sites.map(function (s) { return serv(s); }).join('') +
-    linha('Tradução', 'Gemini, pelo agy do PC', 'As músicas esperam na fila da tradução.', doGemini(a.sem_traducao), 0, 'traducao') + linha('Curiosidades', 'Gemini, com a página da fonte conferida', 'Curiosidades novas chegam depois.', doGemini(a.sem_curiosidades), 0, 'curiosidades') + '</div></section>' + backup();
+    linha('Tradução', 'Gemini, pelo agy do PC', 'As músicas esperam na fila da tradução.', doGemini(a.sem_traducao), 0, 'traducao') + linha('Curiosidades', 'Gemini, com a página da fonte conferida', 'Curiosidades novas chegam depois.', doGemini(a.sem_curiosidades, true), 0, 'curiosidades') + '</div></section>' + backup();
 }
 setInterval(function () { if (D && location.hash === '#/saude' && !document.hidden) olhaSaude().then(function () { if (location.hash === '#/saude' && !ocupado()) desenha(); }); }, 5000);
 

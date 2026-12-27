@@ -10,7 +10,7 @@ PADRAO = {
     "biblioteca": {"combinacoes": 5},
     "letra": {"no_pc": False, "whisper": "", "modelo": "", "agy": ""},
     "ajudante": {"servidor": "", "chave": "", "contato": ""},
-    "madrugada": {"ligada": True, "hora": 2, "ate": 6, "traducoes": 200, "curiosidades": 30, "cota_minima": 30},
+    "madrugada": {"ligada": True, "hora": 2, "ate": 6, "traducoes": 200, "cota_minima": 30},
     "backup": {"outra_pasta": ""},
     "reconhecimento": {"ordem": ["biblioteca", "shazam", "letra"]},
 }

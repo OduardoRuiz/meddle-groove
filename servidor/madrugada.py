@@ -1,5 +1,5 @@
-"""A rotina da madrugada: guarda o trabalho do Gemini para a hora em que ninguém usa a cota, com um limite por noite.
-De dia só sai a tradução da música que está na tela. Quem decide é o servidor (servidor/fila.py); o ajudante só faz o que recebe."""
+"""A rotina da madrugada: guarda as traduções para a hora em que ninguém usa a cota, com um limite por noite.
+De dia só sai a tradução da música que está na tela. As curiosidades saem a qualquer hora, sem limite, enquanto houver cota. Quem decide é o servidor (servidor/fila.py); o ajudante só faz o que recebe."""
 import json
 import logging
 import os
@@ -31,14 +31,18 @@ class Madrugada:
     def _saiu(self, servico):
         return self._feito["saiu"][servico] if self._feito["dia"] == self._noite() else 0
 
+    def sem_cota(self, cota):
+        """O que falta de cota, a qualquer hora. Vazio: tem."""
+        if not cota:                                     # sem saber quanto resta, não arrisca
+            return "sem_cota_conhecida"
+        return "cota_baixa" if cota["semana"]["resta"] <= self.cota_minima or cota["cinco_horas"]["resta"] <= CINCO_HORAS else ""
+
     def motivo(self, cota):
         """Por que não trabalha agora. Vazio: pode trabalhar."""
         if not self._noite():
             return "fora_da_hora"
-        if not cota:                                     # sem saber quanto resta, não arrisca
-            return "sem_cota_conhecida"
-        if cota["semana"]["resta"] <= self.cota_minima or cota["cinco_horas"]["resta"] <= CINCO_HORAS:
-            return "cota_baixa"
+        if falta := self.sem_cota(cota):
+            return falta
         return "limite" if all(self._saiu(s) >= n for s, n in self.limites.items()) else ""
 
     def deixa(self, servico, cota):
@@ -59,4 +63,4 @@ class Madrugada:
             log.warning("não consegui guardar a conta da madrugada: %s", erro)
 
     def saude(self, cota):
-        return {"hora": self.hora, "ate": self.ate, "motivo": self.motivo(cota), "ultima": self._feito if self._feito["dia"] else None}
+        return {"hora": self.hora, "ate": self.ate, "motivo": self.motivo(cota), "sem_cota": self.sem_cota(cota), "ultima": self._feito if self._feito["dia"] else None}

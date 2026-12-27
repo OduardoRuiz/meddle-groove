@@ -16,7 +16,7 @@ from .copias import Copias
 from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
 from . import no_pc, ordem
-from .fila import CURIOSIDADES, TRADUCAO, Fila
+from .fila import TRADUCAO, Fila
 from .madrugada import Madrugada
 from .ouvido import Microfone, Ouvido
 from .painel import Painel
@@ -57,7 +57,7 @@ def ligar(c, copias):
     canal, ouvido = Canal(), Ouvido()
     busca = Busca(banco, canal, dados / "capas", chaves=chaves)
     n = c["madrugada"]
-    madrugada = Madrugada(dados / "madrugada.json", n["hora"], n["ate"], {TRADUCAO: n["traducoes"], CURIOSIDADES: n["curiosidades"]}, n["cota_minima"]) if n["ligada"] else None
+    madrugada = Madrugada(dados / "madrugada.json", n["hora"], n["ate"], {TRADUCAO: n["traducoes"]}, n["cota_minima"]) if n["ligada"] else None
     fila = Fila(banco, canal, dados, chaves=chaves, madrugada=madrugada)
     if "letra" not in c["reconhecimento"]["ordem"]:
         quem = None, None

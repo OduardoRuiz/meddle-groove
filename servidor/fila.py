@@ -73,7 +73,7 @@ class Fila:
             if achou := self._proxima(pedido.path.endswith("/traducao")):
                 servico, m, versos = achou
                 self._fora[servico, m["id"]] = self.relogio() + COM_ELE
-                if self.madrugada and not self._na_vez(servico, m["id"]):
+                if self.madrugada and servico == TRADUCAO and m["id"] != self._na_tela():      # a da tela não espera a noite nem entra na conta dela
                     self.madrugada.contar(servico)
                 return self._responder(pedido, {"servico": servico, "musica": m["id"], "nomes": _nomes(m)} | ({"versos": tradutor.versos_do_pedido(m, versos)} if versos else {}))
             await asyncio.sleep(self.olhar)
@@ -156,21 +156,18 @@ class Fila:
     def _na_tela(self):
         return self.canal.musica and int(self.canal.musica["id"])
 
-    def _na_vez(self, servico, id_):
-        """A tradução da música que está na tela não espera a madrugada nem entra na conta dela."""
-        return servico == TRADUCAO and id_ == self._na_tela()
-
     def _sem_curiosidades(self):
         return self.banco.sem_curiosidades(self.relogio() - NADA)
 
     def _proxima(self, so_traducao=False):
-        """Primeiro a que está tocando, depois a mais nova. Na mesma música, a tradução vai antes. Com a madrugada, o resto espera a noite."""
+        """Primeiro a que está tocando, depois a mais nova. Na mesma música, a tradução vai antes. Com a madrugada, as outras traduções
+        esperam a noite; as curiosidades só esperam se a cota estiver baixa."""
         agora, na_tela = self.relogio(), self._na_tela()
         tudo = [(TRADUCAO, m, versos) for m, versos in tradutor.faltam(self.banco) if self.chaves.ligado("traducao")] + ([] if so_traducao or not self.chaves.ligado("curiosidades") else [(CURIOSIDADES, m, None) for m in self._sem_curiosidades()])
         if self.madrugada:
             cota = self._cota_de_agora()
-            podem = {s for s in (TRADUCAO, CURIOSIDADES) if self.madrugada.deixa(s, cota)}
-            tudo = [x for x in tudo if x[0] in podem or self._na_vez(x[0], x[1]["id"])]
+            noite, tem = self.madrugada.deixa(TRADUCAO, cota), not self.madrugada.sem_cota(cota)
+            tudo = [x for x in tudo if (tem if x[0] == CURIOSIDADES else noite or x[1]["id"] == na_tela)]
         return max((x for x in tudo if self._fora.get((x[0], x[1]["id"]), 0) <= agora),
                    key=lambda x: (x[1]["id"] == na_tela, x[0] == TRADUCAO, x[1]["id"]), default=None)
 
