@@ -299,6 +299,31 @@ class TestePaginas(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(OSError, "contato"):
             await curioso.abrir(None, "https://en.wikipedia.org/wiki/Tideline")
 
+    def test_nome_sem_o_enfeite_das_lojas(self):
+        for nome, limpo in {
+                "Live Forever (Remaster)": "Live Forever", "Definitely Maybe (2014 Remaster)": "Definitely Maybe", "Gone Girl - Single": "Gone Girl",
+                "A Modern Job - EP": "A Modern Job", "Promise Everything (Deluxe)": "Promise Everything", "Heroes - 2017 Remaster": "Heroes",
+                "I Follow Rivers (The Magician Remix)": "I Follow Rivers", "Alive (Live at the Moore)": "Alive", "Alive [Live]": "Alive",
+                "(What's the Story) Morning Glory? [Remastered]": "(What's the Story) Morning Glory?", "(I Just) Died in Your Arms": "(I Just) Died in Your Arms",
+                "Live and Let Die": "Live and Let Die", "Long Live (The King)": "Long Live (The King)", "(Remix)": "(Remix)", "Anti-Hero": "Anti-Hero"}.items():
+            self.assertEqual(curioso.nome_limpo(nome), limpo)
+
+    async def test_remaster_acha_as_paginas_da_musica(self):
+        pedidos = []
+
+        async def rodar(texto, esquema):
+            pedidos.append(texto)
+            if esquema is None:
+                return json.dumps({"status": "SUCCESS", "response": "https://x.exemplo/a"})
+            campo = {"curiosidades": []}
+            return json.dumps({"status": "SUCCESS", "structured_output": campo})
+
+        async def abrir_todas(links):
+            return [(links[0], "The Slow Lanterns gravaram Tideline numa noite só, com a janela aberta.")]
+        await curioso.curiosidades(rodar, {"titulo": "Tideline (Remaster)", "artista": "The Slow Lanterns", "disco": "Harbor (2014 Remaster)", "ano": 1994}, abrir_todas)
+        self.assertEqual(len(pedidos), 2)          # a página passou no filtro e chegou à escrita
+        self.assertNotIn("Remaster", "".join(pedidos))
+
     async def test_contato_so_vai_para_a_wikipedia(self):
         mandados = []
 

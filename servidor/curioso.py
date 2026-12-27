@@ -67,6 +67,15 @@ def palavras(texto):
     return " " + " ".join(re.findall(r"\w+", "".join(c for c in t if not unicodedata.combining(c)).replace("'", "").replace("’", ""))) + " "
 
 
+# "Live Forever (Remaster)": as lojas escrevem assim, as matérias não. Parênteses que são do nome mesmo ficam, como em "(What's the Story) Morning Glory?"
+_VERSAO = r"\b(?:re-?master(?:ed|izad[oa])?|deluxe|expanded|anniversary|edition|edição|version|versão|remix|mix|edit|mono|stereo|bonus|demo|acoustic|explicit|feat|ft|ao vivo|live (?:at|in|from|on|version))\b"
+ENFEITE = re.compile(rf"\s*[(\[](?:live|[^()\[\]]*{_VERSAO}[^()\[\]]*)[)\]]|\s+-\s+(?:single|ep|live|.*{_VERSAO}.*)$", re.I)
+
+
+def nome_limpo(nome):
+    return ENFEITE.sub("", nome).strip() or nome
+
+
 # --- abrir as páginas ---
 class _SoInternet(AbstractResolver):
     """Um link nunca pode levar para dentro da rede de casa."""
@@ -239,6 +248,7 @@ def _resposta(volta, campo=None):
 
 async def curiosidades(rodar, m, abrir_todas=abrir_todas):
     """rodar(texto, esquema ou None): chama o agy. m: titulo, artista, disco e ano. Lista vazia é resposta: ninguém contou nada sobre ela."""
+    m = dict(m) | {k: nome_limpo(m[k]) for k in ("titulo", "disco") if m.get(k)}
     ficha = "\n".join(f"{nome}: {m[k]}" for nome, k in (("Música", "titulo"), ("Artista", "artista"), ("Disco", "disco"), ("Ano", "ano")) if m.get(k))
     links = list(dict.fromkeys(u.rstrip(".,;*") for u in LINK.findall(_resposta(await rodar(BUSCA + "\n" + ficha, None)))))
     abertas = await abrir_todas(links[:10])
