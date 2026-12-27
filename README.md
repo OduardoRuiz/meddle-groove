@@ -26,7 +26,7 @@ leitura lenta do cartão: ver `testes/olaf_caixa`.
 
 ## Rodar o que já existe
 Por enquanto o servidor ouve pelo microfone do computador, reconhece pelo Shazam, busca a capa e a letra ([LRCLIB](https://lrclib.net)) e
-acende o verso certo numa tela provisória. **Ainda não aprende nem funciona sem internet.**
+acende o verso certo numa tela provisória. O que toca é aprendido e, na segunda vez, reconhecido sem internet.
 Precisa de Python 3.12 ou mais novo. O som fica só na memória: para o Shazam vai uma impressão dele, nunca o áudio.
 
 ```
@@ -35,6 +35,8 @@ python -m venv .venv
 .venv/Scripts/python -m servidor                           # abra http://127.0.0.1:8770
 .venv/Scripts/python -m unittest discover -s testes/servidor -t .
 ```
+
+A biblioteca que aprende precisa do programa `meddle_olaf`, compilado por `servidor/olaf/compilar.sh`. Sem ele, o resto funciona.
 
 ## Pastas
 | Pasta | O que tem |

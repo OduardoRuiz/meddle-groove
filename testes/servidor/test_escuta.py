@@ -145,7 +145,7 @@ class TesteEscuta(Base):
 
 class TesteOuvido(unittest.TestCase):
     def test_hora_certa_com_blocos_em_solucos(self):
-        o = Ouvido()
+        o = Ouvido(40)
         for n in range(1, 601):
             o.receber(np.zeros(BLOCO, np.float32), INICIO + n * 0.1 + G.choice([0, 0.02, 0.15]))
         self.assertAlmostEqual(o.agora, INICIO + 60, delta=0.03)

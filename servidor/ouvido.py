@@ -1,4 +1,4 @@
-"""O som que chega, de qualquer microfone. Fica só na memória, e só os últimos segundos."""
+"""O som que chega, de qualquer microfone. Fica só na memória, e só os últimos minutos (15 minutos são 29 MB)."""
 import asyncio
 import logging
 import time
@@ -40,7 +40,7 @@ class Ouvido:
     A hora vem da contagem de amostras, porque os blocos chegam em soluços. Se a hora de chegada e a contagem se afastarem
     mais de 1 s (som perdido, computador suspenso), recomeça do zero em vez de juntar pedaços que não são vizinhos."""
 
-    def __init__(self, segundos=40):
+    def __init__(self, segundos=900):
         self.maximo = int(segundos * TAXA)
         self.zerar()
 
@@ -50,7 +50,7 @@ class Ouvido:
         self._total = 0
 
     def receber(self, bloco, chegou):
-        bloco = np.asarray(bloco, np.float32)
+        bloco = (np.clip(bloco, -1, 1) * 32767).astype(np.int16)
         duracao = len(bloco) / TAXA
         if self._zero is not None and abs(chegou - self.agora - duracao) > 1:
             log.info("falha no som: recomeçando")
@@ -77,8 +77,21 @@ class Ouvido:
                 break
             pedacos.append(bloco)
             tenho += len(bloco)
-        x = np.concatenate(pedacos[::-1])[max(0, tenho - quero):] if pedacos else np.zeros(0, np.float32)
-        return Som(x, TAXA, (self.agora or 0) - len(x) / TAXA)
+        x = np.concatenate(pedacos[::-1])[max(0, tenho - quero):] if pedacos else np.zeros(0, np.int16)
+        return Som(x.astype(np.float32) / 32768, TAXA, (self.agora or 0) - len(x) / TAXA)
+
+    def trecho(self, de, ate):
+        """O som entre duas horas, em inteiros de 16 bits, e a hora em que ele começa de fato. (None, 0) se já não está na memória."""
+        if self._zero is None:
+            return None, 0.0
+        n = self._total - self._guardadas     # número da primeira amostra guardada
+        a, b = max(n, round((de - self._zero) * TAXA)), min(self._total, round((ate - self._zero) * TAXA))
+        pedacos = []
+        for bloco in self._blocos:
+            if n + len(bloco) > a and n < b:
+                pedacos.append(bloco[max(0, a - n):b - n])
+            n += len(bloco)
+        return (np.concatenate(pedacos), self._zero + a / TAXA) if pedacos else (None, 0.0)
 
 
 class Microfone:

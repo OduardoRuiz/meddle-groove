@@ -40,7 +40,7 @@ class Busca:
     def pedir(self, musica_id, r):
         """Chamado a cada reconhecimento. Não faz nada se já está buscando ou se não falta nada."""
         m = self.banco.musica(musica_id)
-        capa = r.capa_url if not m["capa"] else None
+        capa = (r.capa_url or m["capa_url"]) if not m["capa"] else None
         letra = m["letra"] == "sem_letra" and m["letra_origem"] == "auto" and self.relogio() - (m["letra_buscada_em"] or 0) > DE_NOVO
         if musica_id in self._em_curso or not (capa or letra):
             return None

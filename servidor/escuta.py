@@ -4,6 +4,7 @@ passo() é chamado a cada segundo. As horas vêm do próprio som, não do relóg
 import asyncio
 import logging
 
+from .aprendiz import Trecho
 from .ouvido import BLOCO, MUDO, TAXA, presenca, variacao, volume
 
 log = logging.getLogger(__name__)
@@ -16,13 +17,16 @@ SALTO = 2.0          # diferença de posição que só vale depois de confirmada
 PERDEU = 3           # escutas seguidas sem resposta para desistir da música que estava na tela
 DESCONHECIDA = 2     # respostas "não sei" de todos os serviços para mostrar UNKNOWN TRACK
 CONFERIR = 30        # de quanto em quanto tempo conferir a posição
+TRECHO_MAXIMO = 600  # música muito longa é aprendida em partes, antes de o som sair da memória
+ACABOU = 10          # segundos além da duração conhecida para tirar a música da tela
 ESPERA_MAXIMA = 300  # som que ninguém conhece: as consultas vão rareando até este intervalo
 
 
 class Escuta:
-    def __init__(self, ouvido, servicos, banco, canal, volume_minimo=-45.0, microfone=lambda: True, busca=None):
+    def __init__(self, ouvido, servicos, banco, canal, volume_minimo=-45.0, microfone=lambda: True, busca=None, aprendiz=None):
         self.ouvido, self.servicos, self.banco, self.canal = ouvido, servicos, banco, canal
         self.volume_minimo, self.microfone, self.busca = volume_minimo, microfone, busca
+        self.aprendiz = aprendiz
         self._visto = None         # hora até onde o som já foi olhado
         self._som_desde = None     # começo do som atual, depois da última pausa
         self._calado_desde = None
@@ -30,7 +34,7 @@ class Escuta:
         self._esquecer()
 
     def _esquecer(self):
-        self.tocando = None        # {id, posicao, medida_em, velocidade, historico, inicio}
+        self.tocando = None        # id, historico, marcas [(hora, posição, velocidade)] do trecho contínuo, desde (hora) e pausa (hora)
         self._perdidas = self._nao_sei = 0
         self._salto = None
 
@@ -55,6 +59,8 @@ class Escuta:
                 if self.tocando:
                     self._perdidas = PERDEU - 1   # pode ser outra faixa: basta um "não sei" para tirar a letra da tela
             self._calado_desde = None
+        if self.tocando and not self.tocando["pausa"] and self._calado_desde is not None and agora - self._calado_desde >= PAUSA:
+            self.tocando["pausa"] = self._calado_desde
         return agora
 
     async def passo(self):
@@ -70,6 +76,10 @@ class Escuta:
             return
         if self.tocando:
             self.banco.tocou_ate(self.tocando["historico"], self._calado_desde or agora)
+            duracao = self.banco.musica(self.tocando["id"])["duracao"]
+            if duracao and self._esperada(agora) > duracao + ACABOU:
+                self._largar("procurando")
+                self._proxima = 0.0
         elif self.canal.estado["estado"] == "espera":
             self.canal.mudar_estado("ouvindo", microfone=True)
         if calado >= PAUSA or agora - self._som_desde < JANELA or agora < self._proxima:
@@ -88,29 +98,37 @@ class Escuta:
         self._proxima = quando + CONFERIR
         if r:
             self._achou(r, som)
-        elif self.servicos.todos_responderam:
+        elif self.servicos.volta_em is not None:
+            self._proxima = min(self._proxima, self.servicos.volta_em)   # falta ouvir quem estava no intervalo entre consultas
+        elif self.servicos.todos_responderam or self._devia_saber(som):
             self._ninguem_sabe(quando)
 
     # --- respostas ---
     def _achou(self, r, som):
         self._nao_sei = self._perdidas = 0
         id_ = r.musica_id or self.banco.achar_ou_criar(r)
-        t = self.tocando
+        t, marca = self.tocando, (som.comeco, r.posicao, r.velocidade)
         if t and t["id"] == id_:
-            esperada = t["posicao"] + (som.comeco - t["medida_em"]) * t["velocidade"]
-            if abs(r.posicao - esperada) > SALTO:
+            if abs(r.posicao - self._esperada(som.comeco)) > SALTO:
                 # refrão repetido engana: só acredita se a escuta seguinte concordar com o salto
-                antes, self._salto = self._salto, (r.posicao, som.comeco, r.velocidade)
-                if antes is None or abs(antes[0] + (som.comeco - antes[1]) * antes[2] - r.posicao) > SALTO:
+                antes, self._salto = self._salto, marca
+                if antes is None or abs(antes[1] + (som.comeco - antes[0]) * antes[2] - r.posicao) > SALTO:
                     return
-            self._salto = None
-            t.update(posicao=r.posicao, medida_em=som.comeco, velocidade=r.velocidade)
+                acabou = self._fechar_trecho(antes[0] - antes[1] / antes[2])
+                t.update(marcas=[antes], desde=acabou)
+            self._salto, t["pausa"] = None, None
+            t["marcas"].append(marca)
+            if som.comeco - max(t["desde"], t["marcas"][0][0]) > TRECHO_MAXIMO:
+                self._fechar_trecho()
+                t.update(marcas=[marca], desde=som.comeco)
             self.canal.mover(r.posicao, som.comeco, r.velocidade, self.banco.musica(id_)["ajuste"])
             self._completar(id_, r)
             return
+        comecou = max(self._som_desde, som.comeco - r.posicao / r.velocidade)
+        acabou = self._fechar_trecho(comecou)
         self._esquecer()
-        self.tocando = dict(id=id_, posicao=r.posicao, medida_em=som.comeco, velocidade=r.velocidade,
-                            historico=self.banco.tocou(id_, self._som_desde, 0, r.quem))
+        comecou = max(comecou, acabou)
+        self.tocando = dict(id=id_, marcas=[marca], desde=comecou, pausa=None, historico=self.banco.tocou(id_, comecou, 0, r.quem))
         mensagem = self.banco.mensagem_musica(id_)
         self.canal.tocar(mensagem, r.posicao, som.comeco, r.velocidade, self.banco.musica(id_)["ajuste"])
         log.info("%s: %s, %s, em %.1f s", r.quem, mensagem["titulo"], mensagem["artista"], r.posicao)
@@ -124,9 +142,9 @@ class Escuta:
         if self.tocando:
             self._perdidas += 1
             if self._perdidas < PERDEU:
+                self._proxima = quando + CONFERIR / 3     # algo mudou: tira a dúvida logo
                 return
-            self._esquecer()
-            self.canal.mudar_estado("procurando")
+            self._largar("procurando", certo=False)
             return
         self._nao_sei += 1
         self._proxima = quando + min(CONFERIR * 2 ** (self._nao_sei - 1), ESPERA_MAXIMA)
@@ -135,8 +153,52 @@ class Escuta:
 
     def _parar(self, estado, microfone):
         if self.tocando or self.canal.estado["estado"] != estado or self.canal.estado["microfone"] != microfone:
-            self._esquecer()
-            self.canal.mudar_estado(estado, microfone=microfone)
+            self._largar(estado, microfone)
+
+    def _largar(self, estado, microfone=None, certo=True):
+        self._fechar_trecho(certo=certo)
+        self._esquecer()
+        self.canal.mudar_estado(estado, microfone=microfone)
+
+    # --- posição e aprendizado ---
+    def _esperada(self, hora):
+        """Em que ponto a música deve estar nessa hora."""
+        medida_em, posicao, velocidade = self.tocando["marcas"][-1]
+        return posicao + (hora - medida_em) * velocidade
+
+    def _devia_saber(self, som):
+        """Sem internet, só a biblioteca responde. O "não sei" dela só diz algo se este pedaço da música já foi aprendido."""
+        if not self.tocando or "biblioteca" not in self.servicos.nao_sabem:
+            return False
+        if self._perdidas:
+            return True     # já havia suspeita, por um "não sei" num pedaço conhecido ou por uma pausa
+        p = self._esperada(som.comeco)
+        return not self.banco.falta_aprender(self.tocando["id"], p, p + JANELA)
+
+    def _fechar_trecho(self, seguinte=None, certo=True):
+        """Manda aprender o pedaço contínuo que acabou de tocar. seguinte: hora em que começou o que veio depois.
+        certo=False: não se sabe quando parou, então só vale até a última escuta que confirmou.
+        Devolve a hora em que o pedaço terminou."""
+        if not self.tocando:
+            return 0.0
+        t, marcas = self.tocando, self.tocando["marcas"]
+        (hora1, pos1, vel), (hora2, pos2, _) = marcas[0], marcas[-1]
+        if len(marcas) > 1:
+            vel = (pos2 - pos1) / (hora2 - hora1)      # a média do trecho é mais certa que cada medida
+        comeco = hora1 - pos1 / vel
+        fins = [t["pausa"]] if t["pausa"] else []
+        if seguinte and seguinte > hora2:
+            fins.append(seguinte)
+        elif seguinte or not certo:                    # a agulha pulou para o meio de alguma coisa
+            fins.append(hora2 + JANELA)
+        if duracao := self.banco.musica(t["id"])["duracao"]:
+            fins.append(max(hora2, comeco + duracao / vel))
+        fim = min(fins) if fins else hora2 + JANELA
+        if self.aprendiz and len(marcas) > 1:          # uma escuta só não basta para confiar
+            amostras, hora = self.ouvido.trecho(max(comeco, t["desde"]), fim)
+            if amostras is not None:
+                self.aprendiz.aprender(Trecho(t["id"], amostras, pos1 + (hora - hora1) * vel, vel))
+        return fim
 
     # --- no servidor ---
     async def rodar(self):

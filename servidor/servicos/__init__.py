@@ -49,7 +49,10 @@ class Servicos:
         self.lista = [por_nome[n] for n in ordem if n in por_nome]
         self.faltando = [n for n in ordem if n not in por_nome]
         self.limite, self.relogio = limite, relogio
-        self.todos_responderam = False   # na última consulta, todos disseram "não sei"?
+        # sobre a última consulta sem resposta:
+        self.todos_responderam = False   # todos disseram "não sei"
+        self.nao_sabem = set()           # quem disse "não sei"
+        self.volta_em = None             # hora em que fica livre quem funciona e só está no intervalo entre consultas
         self._estado = {s.nome: dict(estado="ok", desde=relogio(), ate=0.0, vez=0.0, motivo="") for s in self.lista}
 
     def _muda(self, nome, estado, motivo="", ate=0.0):
@@ -68,10 +71,12 @@ class Servicos:
 
     async def reconhecer(self, som):
         """O primeiro que souber responde. Um serviço com defeito não derruba os outros."""
-        self.todos_responderam = False
-        responderam = 0
+        self.todos_responderam, self.nao_sabem, self.volta_em = False, set(), None
         for s in self.lista:
             if not self._livre(s):
+                e = self._estado[s.nome]
+                if e["estado"] == "ok":
+                    self.volta_em = min(e["vez"], self.volta_em or e["vez"])
                 continue
             self._estado[s.nome]["vez"] = self.relogio() + getattr(s, "ritmo", 0)
             try:
@@ -85,8 +90,8 @@ class Servicos:
                 self._muda(s.nome, "ok")
                 if r is not None:
                     return r
-                responderam += 1
-        self.todos_responderam = bool(self.lista) and responderam == len(self.lista)
+                self.nao_sabem.add(s.nome)
+        self.todos_responderam = bool(self.lista) and len(self.nao_sabem) == len(self.lista)
         return None
 
     async def fechar(self):

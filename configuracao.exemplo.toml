@@ -10,6 +10,9 @@ ligado = true
 nome = ""                # vazio usa o microfone padrão. Ou um pedaço do nome dele
 volume_minimo = -45.0    # em dB. Abaixo disso é silêncio. O volume de agora aparece em /saude
 
+[biblioteca]
+combinacoes = 5          # 2 na TV Box: consulta bem mais rápida e quase igual
+
 [reconhecimento]
 # Quem é consultado, e em que ordem. Tirar um nome da lista desliga aquele serviço.
 ordem = ["biblioteca", "shazam", "letra"]

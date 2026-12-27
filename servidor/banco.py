@@ -50,6 +50,9 @@ CREATE INDEX historico_inicio ON historico (inicio);
 ALTER TABLE musica ADD COLUMN disco TEXT;  -- nome dito pelo reconhecedor, enquanto o disco não está cadastrado
 """, """
 ALTER TABLE musica ADD COLUMN letra_buscada_em REAL;
+""", """
+ALTER TABLE musica ADD COLUMN capa_url TEXT;  -- para tentar de novo sem perguntar outra vez que música é
+ALTER TABLE impressao ADD COLUMN pronta INTEGER NOT NULL DEFAULT 1;  -- 0 enquanto o Olaf ainda está gravando
 """]
 SITUACAO_NA_TELA = {"ok": "sincronizada", "sem_tempo": "sem_tempo", "rascunho": "rascunho"}
 CODIGO = re.compile(r"^M(\d+)V(\d+)-([0-9A-F]{4})$", re.I)
@@ -82,17 +85,17 @@ class Banco:
 
     # --- músicas ---
     def criar_musica(self, titulo, artista, origem="auto", **resto):
-        """resto: ano, duracao, capa, isrc, disco."""
+        """resto: ano, duracao, capa, isrc, disco, capa_url."""
         _origem(origem)
         if not titulo.strip() or not artista.strip():
             raise ValueError("música precisa de título e artista")
-        r = {k: resto.pop(k, None) for k in ("ano", "duracao", "capa", "isrc", "disco")}
+        r = {k: resto.pop(k, None) for k in ("ano", "duracao", "capa", "isrc", "disco", "capa_url")}
         if resto:
             raise TypeError(f"campos desconhecidos: {sorted(resto)}")
         with self.c:
             return self.c.execute(
-                "INSERT INTO musica (titulo, artista, nome_origem, ano, duracao, capa, isrc, disco, criada_em) VALUES (?,?,?,?,?,?,?,?,?)",
-                (titulo.strip(), artista.strip(), origem, r["ano"], r["duracao"], r["capa"], r["isrc"], r["disco"], time.time())).lastrowid
+                "INSERT INTO musica (titulo, artista, nome_origem, ano, duracao, capa, isrc, disco, capa_url, criada_em) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (titulo.strip(), artista.strip(), origem, r["ano"], r["duracao"], r["capa"], r["isrc"], r["disco"], r["capa_url"], time.time())).lastrowid
 
     def musica(self, musica_id):
         return self._um("SELECT * FROM musica WHERE id = ?", musica_id)
@@ -101,13 +104,16 @@ class Banco:
         """Id da música de um Resultado: pelo ISRC, que não muda se o dono corrigir o nome, ou pelo título e artista."""
         m = (r.isrc and self._um("SELECT id FROM musica WHERE isrc = ? ORDER BY id", r.isrc)) or self._um(
             "SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE ORDER BY id", r.titulo.strip(), r.artista.strip())
-        return m["id"] if m else self.criar_musica(r.titulo, r.artista, ano=r.ano, isrc=r.isrc, disco=r.disco)
+        if m is None:
+            return self.criar_musica(r.titulo, r.artista, ano=r.ano, isrc=r.isrc, disco=r.disco, capa_url=r.capa_url)
+        self.completar(m["id"], capa_url=r.capa_url)
+        return m["id"]
 
-    def completar(self, musica_id, capa=None, duracao=None):
+    def completar(self, musica_id, capa=None, duracao=None, capa_url=None):
         """Preenche só o que estiver vazio. Devolve se mudou algo."""
         with self.c:
             return sum(self.c.execute(f"UPDATE musica SET {campo} = ? WHERE id = ? AND {campo} IS NULL", (valor, musica_id)).rowcount
-                       for campo, valor in (("capa", capa), ("duracao", duracao)) if valor is not None) > 0
+                       for campo, valor in (("capa", capa), ("duracao", duracao), ("capa_url", capa_url)) if valor is not None) > 0
 
     def letra_buscada(self, musica_id, quando):
         with self.c:
@@ -174,16 +180,40 @@ class Banco:
         return {codigo(musica_id, v["numero"], v["original"]): v["original"] for v in self.versos(musica_id)}
 
     # --- impressões do som ---
-    def criar_impressao(self, duracao, musica_id=None, inicio=0.0, velocidade=1.0):
+    def criar_impressao(self, duracao, musica_id=None, inicio=0.0, velocidade=1.0, pronta=True):
+        """velocidade: quantos segundos da música passam em cada segundo do som aprendido."""
         with self.c:
-            return self.c.execute("INSERT INTO impressao (musica_id, inicio, velocidade, duracao, criada_em) VALUES (?,?,?,?,?)",
-                                  (musica_id, inicio, velocidade, duracao, time.time())).lastrowid
+            return self.c.execute("INSERT INTO impressao (musica_id, inicio, velocidade, duracao, criada_em, pronta) VALUES (?,?,?,?,?,?)",
+                                  (musica_id, inicio, velocidade, duracao, time.time(), int(pronta))).lastrowid
 
     def ligar_impressao(self, impressao_id, musica_id):
         """Dá nome a uma impressão. Com None, tira o nome ("não é essa")."""
         with self.c:
             if not self.c.execute("UPDATE impressao SET musica_id = ? WHERE id = ?", (musica_id, impressao_id)).rowcount:
                 raise KeyError(impressao_id)
+
+    def impressao_pronta(self, impressao_id):
+        with self.c:
+            self.c.execute("UPDATE impressao SET pronta = 1 WHERE id = ?", (impressao_id,))
+
+    def descartar_inacabadas(self):
+        """Ao ligar: o que estava sendo aprendido quando o servidor caiu não conta como aprendido."""
+        with self.c:
+            return self.c.execute("DELETE FROM impressao WHERE pronta = 0").rowcount
+
+    def descartar_impressao(self, impressao_id):
+        with self.c:
+            self.c.execute("DELETE FROM impressao WHERE id = ?", (impressao_id,))
+
+    def impressao(self, impressao_id):
+        return self._um("SELECT * FROM impressao WHERE id = ? AND pronta = 1", impressao_id)
+
+    def falta_aprender(self, musica_id, de, ate):
+        """Os pedaços da música, entre dois pontos em segundos, que nenhuma impressão cobre."""
+        faltam = [(de, ate)]
+        for i in self.c.execute("SELECT inicio, inicio + duracao * velocidade AS fim FROM impressao WHERE musica_id = ? AND pronta = 1", (musica_id,)):
+            faltam = [p for a, b in faltam for p in ((a, min(b, i["inicio"])), (max(a, i["fim"]), b)) if p[1] > p[0]]
+        return sorted(set(faltam))
 
     def musica_da_impressao(self, impressao_id):
         """None se a impressão não tem nome ou não existe neste banco."""
