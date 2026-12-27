@@ -3,6 +3,7 @@
     python utilidades/playlists.py entrar CLIENT_ID   autoriza no navegador, uma vez
     python utilidades/playlists.py procurar           acha os discos e mostra o que ficou em dúvida
     python utilidades/playlists.py criar              cria a playlist, privada
+    python utilidades/playlists.py ordem ID           lê a playlist como ela está e guarda em dados/playlist.json, para o servidor dar nomes pela ordem
 
 Usa a API oficial, no acesso pessoal, sem senha nem chave secreta (PKCE). O limite de pedidos não é divulgado: cada passo é salvo em
 dados/spotify, e rodar de novo continua de onde parou."""
@@ -248,11 +249,22 @@ def criar(spotify, plano, diz=print):
         diz(f"{p['nome']}: {len(p['uris'])} músicas, {p['horas']} h")
 
 
+def ler_ordem(spotify, playlist):
+    saida, inicio = [], 0
+    while True:
+        r = spotify.pedir("GET", f"/playlists/{playlist}/items", limit=50, offset=inicio)
+        saida += [{"titulo": f["name"], "artista": f["artists"][0]["name"], "disco": f["album"]["name"], "segundos": round(f["duration_ms"] / 1000, 1)}
+                  for f in (x["item"] for x in r["items"]) if f]
+        inicio += 50
+        if not r.get("next"):
+            return saida
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("passo", choices=("entrar", "procurar", "plano", "criar"))
-    a.add_argument("client_id", nargs="?")
+    a.add_argument("passo", choices=("entrar", "procurar", "plano", "criar", "ordem"))
+    a.add_argument("client_id", nargs="?", help="em ordem, o ID da playlist")
     a.add_argument("--dados", default=RAIZ / "dados", type=Path)
     a.add_argument("--catalogo", default=RAIZ / "catalogo" / "catalogo.csv", type=Path)
     a.add_argument("--pular", default="", help="códigos que não entram, separados por vírgula")
@@ -265,6 +277,14 @@ def main():
                 raise Parou("o Client ID tem 32 letras e números. Não é o Client secret.")
             spotify.entrar(op.client_id)
             return print("Autorizado.")
+        if op.passo == "ordem":
+            if not re.fullmatch(r"\w{22}", op.client_id or ""):
+                raise Parou("o ID da playlist tem 22 letras e números: é o que vem depois de /playlist/ no link dela.")
+            faixas = ler_ordem(spotify, op.client_id)
+            novo = op.dados / "playlist.novo"
+            novo.write_text(json.dumps(faixas, ensure_ascii=False, indent=0), "utf-8")
+            os.replace(novo, op.dados / "playlist.json")
+            return print(len(faixas), "músicas na ordem da playlist.")
         pular = set(filter(None, op.pular.split(",")))
         discos = [d for d in ler_catalogo(op.catalogo) if d["codigo"] not in pular]
         if op.passo == "procurar":

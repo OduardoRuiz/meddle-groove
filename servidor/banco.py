@@ -414,6 +414,20 @@ class Banco:
         s = self.sem_nome(sem_nome_id)
         return json.loads(s["recusadas"] or "[]") if s else []
 
+    def toques_perto_de_sem_nome(self, antes=3 * 3600):
+        """([o histórico desde pouco antes da mais antiga sem nome], {id: a sem nome, e se o som dela já foi aprendido})."""
+        sons = {s["id"]: s for s in self.c.execute("SELECT s.*, coalesce(i.pronta, 0) AS pronta, (SELECT min(inicio) FROM historico WHERE sem_nome_id = s.id) AS desde "
+                                                   "FROM sem_nome s LEFT JOIN impressao i ON i.id = s.impressao_id")}
+        if not sons:
+            return [], sons
+        toques = self.c.execute("SELECT h.inicio, h.tocou, h.sem_nome_id, m.titulo, m.artista, s.situacao, s.impressao_id FROM historico h LEFT JOIN musica m ON m.id = h.musica_id "
+                                "LEFT JOIN sem_nome s ON s.id = h.sem_nome_id WHERE h.inicio >= ? ORDER BY h.inicio, h.id", (min(s["desde"] or s["ouvida_em"] for s in sons.values()) - antes,))
+        return [dict(t) for t in toques], sons
+
+    def achar_parecida(self, chave, fazer_chave):
+        """O id da música cujo nome só muda no jeito de escrever, ou None."""
+        return next((m["id"] for m in self.c.execute("SELECT id, titulo, artista FROM musica") if fazer_chave(m["titulo"], m["artista"]) == chave), None)
+
     def vezes_sem_nome(self, sem_nome_id):
         return [h["id"] for h in self.c.execute("SELECT id FROM historico WHERE sem_nome_id = ?", (sem_nome_id,))]
 

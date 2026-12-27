@@ -15,6 +15,7 @@ from .chaves import Chaves, testar
 from .copias import Copias
 from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
+from . import ordem
 from .fila import CURIOSIDADES, TRADUCAO, Fila
 from .madrugada import Madrugada
 from .ouvido import Microfone, Ouvido
@@ -58,7 +59,7 @@ def ligar(c, copias):
     madrugada = Madrugada(dados / "madrugada.json", n["hora"], n["ate"], {TRADUCAO: n["traducoes"], CURIOSIDADES: n["curiosidades"]}, n["cota_minima"]) if n["ligada"] else None
     fila = Fila(banco, canal, dados, chaves=chaves, madrugada=madrugada)
     descobridor = biblioteca and Descobridor(banco, biblioteca, servicos, busca, dados / "sem_nome", *(
-        (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])) if "letra" in c["reconhecimento"]["ordem"] else (None, None)), chaves=chaves)
+        (Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])) if "letra" in c["reconhecimento"]["ordem"] else (None, None)), chaves=chaves, ordem=ordem.ler(dados / "playlist.json"))
     celular = Celular(ouvido)
     microfone = Microfone(ouvido, c["microfone"]["nome"], calado=lambda: celular.manda)
     escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: celular.manda or microfone.ligado, busca, aprendiz, descobridor, c["celular"]["volume_minimo"])

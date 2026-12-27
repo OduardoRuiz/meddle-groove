@@ -363,7 +363,7 @@ function dia(s) {
   var d = dataDe(s), hoje = new Date(), ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
   return d.toDateString() === hoje.toDateString() ? 'Hoje' : d.toDateString() === ontem.toDateString() ? 'Ontem' : d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, function (c) { return c.toUpperCase(); });
 }
-var QUEM = { biblioteca: 'Biblioteca', shazam: 'Shazam', letra: 'Pela letra', dono: 'Você deu o nome' };
+var QUEM = { biblioteca: 'Biblioteca', shazam: 'Shazam', letra: 'Pela letra', playlist: 'Pela playlist', dono: 'Você deu o nome' };
 var LETRA = { ok: ['Letra pronta', ''], rascunho: ['Rascunho para aprovar', 'aviso'], sem_tempo: ['Sem tempo', 'aviso'], sem_letra: ['Sem letra', 'aviso'], instrumental: ['Instrumental', ''] };
 function trad(m) { return { ok: ['Traduzida', ''], fila: ['Falta em ' + plural(m.faltam, 'verso', 'versos'), 'aviso'], nao_precisa: ['Não precisa', ''], espera_letra: ['Espera a letra', ''] }[m.traducao]; }
 
@@ -807,11 +807,11 @@ function listaSem() {
 }
 function umaSem(id) {
   var x = semDe(id); if (!x) return listaSem();
-  var p = x.palpite && x.palpite.titulo ? x.palpite : null, motivo = x.palpite && x.palpite.motivo;
+  var daLista = x.palpite && x.palpite.playlist, p = daLista || (x.palpite && x.palpite.titulo ? x.palpite : null), motivo = x.palpite && x.palpite.motivo;
   return '<a class="volta" href="#/desconhecidas">‹ Sem nome</a><div class="cabEd"><span class="capa">' + vinil() + '</span><div><h1>Que música é esta?</h1><span class="fraco">' + dia(x.ouvida_em) + ', às ' + hora(x.ouvida_em) + '. Tocou por ' + tempo(x.tocou) + '.</span></div></div>' +
     (x.trecho ? '<div class="trecho"><button class="play" data-ac="ouve" data-n="' + x.id + '" aria-label="Ouvir o trecho"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="vai" d="M8 5v14l11-7z"/><path class="para" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button><div class="onda"><svg class="barras" viewBox="0 0 398 64" preserveAspectRatio="none" aria-hidden="true"></svg><input id="ponto" type="range" min="0" max="20" step="0.1" value="0" aria-label="Posição no trecho"></div><span class="num" id="onde">0:00 / 0:20</span></div>' : '<p class="recado">O trecho não existe mais.</p>') +
     '<div class="colunas som pistas"><section>' +
-    (p ? '<h2>Palpite</h2><div class="palpite"><span class="capa">' + vinil() + '</span><div><b>' + h(p.titulo) + '</b><span>' + h(p.artista) + '</span><p class="fraco">Achado na internet pela letra. Não aceitei sozinho porque ' + h(motivo) + '.</p>' + (D.liberado ? '<div class="acoes"><button class="botao forte" data-ac="palpite">É esta</button></div>' : '') + '</div></div>' : '') +
+    (p ? '<h2>Palpite</h2><div class="palpite"><span class="capa">' + vinil() + '</span><div><b>' + h(p.titulo) + '</b><span>' + h(p.artista) + '</span><p class="fraco">' + (daLista ? 'É a que vem nesta ordem na playlist, e a duração bate. Não aceitei sozinho porque faltou uma conhecida antes ou depois.' : 'Achado na internet pela letra. Não aceitei sozinho porque ' + h(motivo) + '.') + '</p>' + (D.liberado ? '<div class="acoes"><button class="botao forte" data-ac="palpite">É esta</button></div>' : '') + '</div></div>' : '') +
     (D.liberado ? '<h2><label for="acha">' + (p ? 'Não é? Procure a certa' : 'Procure a música') + '</label></h2><input id="acha" class="busca larga" type="search" autocomplete="off" maxlength="100" placeholder="Nome da música e da banda" value="' + h(achar) + '"><div id="achados">' + achados() + '</div>' : '<div class="acoes"><button class="botao" data-ac="entra">Entrar para dar o nome</button></div>') +
     '</section><section><h2>Pistas</h2><dl><dt>Tocou depois de</dt><dd>' + (x.antes ? '“' + h(x.antes.titulo) + '”, ' + h(x.antes.artista) : 'Nada conhecido logo antes') + '</dd><dt>O que deu para entender</dt><dd>' + (x.ouvi ? '“… ' + h(x.ouvi) + ' …”<br><a class="lk" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q=' + h(encodeURIComponent('letra ' + x.ouvi.slice(0, 200))) + '">Buscar esta frase no Google</a>' : 'Nenhuma palavra. Pode ser instrumental.') + '</dd>' + (!p && motivo ? '<dt>Por que ficou sem nome</dt><dd>' + h(motivo.replace(/^./, function (c) { return c.toUpperCase(); })) + '</dd>' : '') + '</dl>' +
     (D.liberado ? '<h2 class="fimPistas">Não é música?</h2><p class="fraco">Conversa, TV ou barulho também podem cair aqui.</p><button class="botao" data-ac="naoMusica">Apagar este trecho</button>' : '') + '</section></div>';
@@ -937,7 +937,7 @@ var ACOES = {
   salvaTempo: function () { salvaLetra(ed.v, MUS[ed.id].letra === 'rascunho' ? 'rascunho' : 'ok', 'Tempo salvo.'); },
   salvaTr: function () { var t = {}; ed.v.forEach(function (x, n) { var era = MUS[ed.id].versos[n].traducao || ''; if ((x.traducao || '') !== era) t[x.numero] = x.traducao || ''; }); altera('POST', '/musica/' + ed.id + '/traducao', { versao: ed.versao, traducoes: t }, 'Tradução salva.', '#/musica/' + ed.id); },
   ouve: function (b) { if (som) paraSom(); else tocaSom(b.dataset.n); pintaSom(); },
-  palpite: function () { var p = semDe(location.hash.split('/')[2]).palpite; nomeia({ titulo: p.titulo, artista: p.artista }, p.titulo); },
+  palpite: function () { var x = semDe(location.hash.split('/')[2]).palpite, p = x.playlist || x; nomeia(x.playlist ? { titulo: p.titulo, artista: p.artista, disco: p.disco, duracao: p.segundos } : { titulo: p.titulo, artista: p.artista }, p.titulo); },
   ehEsta: function (b) { var n = +b.dataset.n, x = b.dataset.tipo === 'nossa' ? musicaDe(n) : fora[n]; nomeia(b.dataset.tipo === 'nossa' ? { musica_id: n } : x, x.titulo); },
   naNet: function (b) { b.disabled = true; b.textContent = 'Procurando…'; var t = achar; api('POST', '/procurar', { termo: t }).then(function (r) { if (t !== achar || !$('#achados')) return; fora = r.achadas; $('#achados').innerHTML = achados(); }).catch(function (e) { avisa(e.message); if ($('#achados')) $('#achados').innerHTML = achados(); }); },
   abreMao: function () { aMao = [achar, '', '']; $('#achados').innerHTML = achados(); $('[data-m="0"]').focus(); },

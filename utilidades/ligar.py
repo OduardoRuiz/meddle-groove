@@ -24,8 +24,23 @@ def abrir_registro(pasta, nome):
     pasta.mkdir(parents=True, exist_ok=True)
     arquivo = pasta / f"{nome}.log"
     if arquivo.exists() and arquivo.stat().st_size > MAXIMO:
-        arquivo.replace(arquivo.with_suffix(".antigo.log"))
+        try:
+            arquivo.replace(arquivo.with_suffix(".antigo.log"))
+        except OSError:      # alguém está com ele aberto: fica para a próxima
+            pass
     return open(arquivo, "ab")
+
+
+def encerrar(p):
+    """O programa e o que ele abriu: no Windows, encerrar só o primeiro deixa os outros soltos."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        p.terminate()
+    try:
+        p.wait(15)
+    except subprocess.TimeoutExpired:
+        p.kill()
 
 
 def cuidar(nome, chamada, pasta, parar, espera=ESPERA):
@@ -33,17 +48,19 @@ def cuidar(nome, chamada, pasta, parar, espera=ESPERA):
     quedas = 0
     while not parar.is_set():
         comeco = time.monotonic()
-        with abrir_registro(pasta, nome) as f:
-            f.write(f"--- {time.strftime('%d/%m/%Y %H:%M:%S')} ligando ---\n".encode())
-            f.flush()
-            p = subprocess.Popen(chamada, cwd=RAIZ, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            while p.poll() is None and not parar.is_set():
-                parar.wait(1)
-            if p.poll() is None:
-                p.terminate()
-                p.wait(15)
-                return
-            f.write(f"--- saiu com {p.returncode} ---\n".encode())
+        try:
+            with abrir_registro(pasta, nome) as f:
+                f.write(f"--- {time.strftime('%d/%m/%Y %H:%M:%S')} ligando ---\n".encode())
+                f.flush()
+                p = subprocess.Popen(chamada, cwd=RAIZ, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                while p.poll() is None and not parar.is_set():
+                    parar.wait(1)
+                if p.poll() is None:
+                    encerrar(p)
+                    return
+                f.write(f"--- saiu com {p.returncode} ---\n".encode())
+        except OSError:          # disco cheio, arquivo preso: tenta de novo depois, sem desistir do programa
+            pass
         quedas = 1 if time.monotonic() - comeco > FIRME else quedas + 1
         parar.wait(espera[min(quedas, len(espera)) - 1])
 
@@ -52,7 +69,11 @@ def main():
     nomes = sys.argv[1:]
     if nomes == ["parar"]:
         try:
-            socket.create_connection(("127.0.0.1", PORTA), 3).close()
+            with socket.create_connection(("127.0.0.1", PORTA), 3) as c:
+                c.settimeout(60)
+                c.recv(1)        # só volta quando tudo parou
+        except ConnectionResetError:
+            pass
         except OSError:
             sys.exit("não estava ligado")
         return
@@ -69,10 +90,12 @@ def main():
     fios = [threading.Thread(target=cuidar, args=(n, [str(python), *PROGRAMAS[n]], RAIZ / "dados" / "registro-pc", parar)) for n in nomes]
     for f in fios:
         f.start()
-    porta.accept()
+    pedido, _ = porta.accept()
     parar.set()
     for f in fios:
         f.join()
+    porta.close()
+    pedido.close()       # solta quem pediu para parar
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ import numpy as np
 
 from .chaves import Chaves
 from .conferir import COINCIDEM, confere, posicao_inicial, sem_repetir
+from . import ordem
 from .config import RAIZ
 from .filtro import parece_musica
 from .ouvido import TAXA
@@ -29,6 +30,7 @@ ONDE = (0.25, 0.5, 0.75)      # um pedaço só pode cair em solo ou parte sem ca
 TRECHO = 20                   # segundos que ficam para o dono ouvir
 CONSULTA = 12
 FALHAS = 6                    # depois disso, fica para o dono
+OLHAR_ORDEM = 30              # de quanto em quanto tempo confere a ordem da playlist
 SEM_JANELA = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
 
 
@@ -117,7 +119,9 @@ class Adiar(Exception):
 
 
 class Descobridor:
-    def __init__(self, banco, biblioteca, servicos, busca, pasta, transcritor=None, pesquisa=None, relogio=time.time, chaves=None):
+    def __init__(self, banco, biblioteca, servicos, busca, pasta, transcritor=None, pesquisa=None, relogio=time.time, chaves=None, ordem=()):
+        """ordem: a playlist de aprender, de servidor/ordem.py. Vazia: não se usa."""
+        self.ordem, self._visto = ordem, None
         self.chaves = chaves or Chaves()
         self.banco, self.biblioteca, self.servicos, self.busca, self.pasta = banco, biblioteca, servicos, busca, Path(pasta)
         self.transcritor, self.pesquisa, self.relogio = transcritor, pesquisa, relogio
@@ -153,10 +157,71 @@ class Descobridor:
 
     # --- em segundo plano ---
     async def rodar(self):
+        if self.ordem:
+            t = asyncio.create_task(self._vigiar_ordem())
+            self._guardando.add(t)
+            t.add_done_callback(self._guardando.discard)
         while True:
             if s := self.banco.proxima_sem_nome(self.relogio()):
                 await self.tentar(s["id"])
             await asyncio.sleep(2)
+
+    # --- pela ordem da playlist ---
+    async def _vigiar_ordem(self):
+        while True:
+            try:
+                await self.pela_ordem()
+            except Exception as erro:
+                log.warning("ordem da playlist: %r", erro)
+            await asyncio.sleep(OLHAR_ORDEM)
+
+    async def pela_ordem(self):
+        """Dá nome às que a ordem da playlist prova, e deixa palpite nas que ela só sugere."""
+        toques, sons = self.banco.toques_perto_de_sem_nome()
+        if toques == self._visto:
+            return
+        achou, palpites = ordem.descobrir(self.ordem, [ordem.Toque(t["inicio"], t["tocou"], t["titulo"] and ordem.chave(t["titulo"], t["artista"]), t["sem_nome_id"]) for t in toques])
+        pendente = False
+        for certo, achados in ((True, achou), (False, palpites)):
+            for id_, a in achados.items():
+                f, s = self.ordem[a.faixa], sons[id_]
+                if self._recusada(id_, Resultado("playlist", 0.0, titulo=f["titulo"], artista=f["artista"])):
+                    continue
+                if a.ponto is None and not ordem.dura_isso(s["tocou"], f["segundos"]):      # tocou outra vez, mas o som guardado é de uma vez incompleta
+                    continue
+                palpite = json.loads(s["palpite"] or "{}")
+                discorda = palpite.get("titulo") and ordem.chave(palpite["titulo"], palpite["artista"]) != f["chave"]
+                if certo and not discorda:
+                    if s["pronta"]:
+                        await self._nome_da_ordem(id_, f, a.ponto)
+                    else:
+                        pendente = True      # ainda está sendo aprendida
+                elif s["situacao"] == "do_dono" and (dica := {k: f[k] for k in ("titulo", "artista", "disco", "segundos")}) != palpite.get("playlist"):
+                    self.banco.mudar_sem_nome(id_, palpite=json.dumps(palpite | {"playlist": dica}, ensure_ascii=False))
+        self._visto = None if pendente else toques
+
+    async def _nome_da_ordem(self, id_, f, ponto):
+        s, letra = self.banco.sem_nome(id_), None
+        partes = [x for p in json.loads(s["transcricao"] or "[]") for x in p]
+        if ponto is None and partes:
+            try:
+                letra = await self.busca.letra_de(f["titulo"], f["artista"])
+            except Exception as erro:
+                log.warning("letra de %s: %r", f["titulo"], erro)
+            if letra and letra[0] == "ok":
+                ponto = posicao_inicial(partes, letra[1])
+        capa = ano = None
+        try:
+            capa, _, ano = await self.busca.capa_de(f["titulo"], f["artista"])
+        except Exception as erro:
+            log.warning("capa de %s: %r", f["titulo"], erro)
+        if self.banco.sem_nome(id_) is None:
+            return
+        r = Resultado("playlist", 0.0, titulo=f["titulo"], artista=f["artista"], disco=f["disco"], ano=ano, capa_url=capa)
+        musica = self.banco.achar_parecida(f["chave"], ordem.chave) or self.banco.achar_ou_criar(r)
+        self.banco.completar(musica, duracao=f["segundos"], capa_url=capa)
+        self._batizar(id_, musica, ponto or 0.0, "playlist")
+        self.busca.pedir(musica, r)
 
     async def tentar(self, id_):
         try:
@@ -368,6 +433,9 @@ class Descobridor:
                 (self.pasta / nome).unlink(missing_ok=True)
 
     async def fechar(self):
+        for t in self._guardando:
+            if t.get_coro().__name__ == "_vigiar_ordem":
+                t.cancel()
         await asyncio.gather(*self._guardando, return_exceptions=True)
 
     def saude(self):

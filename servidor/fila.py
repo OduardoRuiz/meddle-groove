@@ -93,7 +93,7 @@ class Fila:
             d = await pedido.json()
             id_, servico = int(d["musica"]), d["servico"]
             if "erro" in d:
-                falta = str(d["erro"])[:200]
+                falta = str(d["erro"])[:200] or "sem detalhe"
                 salvos = 0
             else:
                 salvos, falta = {TRADUCAO: self._traduziu, CURIOSIDADES: self._achou}[servico](id_, d)

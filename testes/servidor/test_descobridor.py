@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from servidor import ordem
 from servidor.banco import Banco
 from servidor.canal import Canal
 from servidor.conferir import confere, posicao_inicial, sem_repetir
@@ -230,6 +231,54 @@ class TesteDescobridor(unittest.IsolatedAsyncioTestCase):
         self.f.letra = ("ok", [dict(v, inicio=v["inicio"] * (1 + n)) for n, v in enumerate(VERSOS)], 110.0)
         await self.d.tentar(id_)
         self.assertIn("posição", json.loads(self.banco.sem_nome(id_)["palpite"])["motivo"])
+
+    # --- pela ordem da playlist ---
+    async def na_playlist(self, conhecidas=(-100, 92), **mais):
+        """Uma sem nome de 90 s entre duas conhecidas da playlist. conhecidas: quando elas começaram, contando do começo dela."""
+        id_ = await self.nova(**mais)
+        await self.d._aprender(id_, inteiros(musica(90)))
+        faixas = [dict(titulo=t, artista="Banda", disco="Disco da lista", segundos=s) for t, s in (("Antes", 98.0), ("Canção", 91.0), ("Depois", 100.0))]
+        self.d.ordem = [f | {"chave": ordem.chave(f["titulo"], f["artista"])} for f in faixas]
+        for t, quando in zip(("Antes", "Depois"), conhecidas):
+            if quando is not None:
+                self.banco.tocou(self.banco.criar_musica(t, "BANDA"), self.hora + quando, 80, "shazam")
+        return id_
+
+    async def test_ordem_da_playlist_da_o_nome(self):
+        id_ = await self.na_playlist()
+        await self.d.pela_ordem()
+        m = self.banco.c.execute("SELECT * FROM musica WHERE titulo = 'Canção'").fetchone()
+        i = self.banco.c.execute("SELECT * FROM impressao").fetchone()
+        self.assertEqual((self.banco.sem_nome(id_), m["disco"], m["duracao"], i["musica_id"], i["inicio"]), (None, "Disco da lista", 91.0, m["id"], 0))
+        self.assertEqual(self.banco.c.execute("SELECT quem FROM historico WHERE musica_id = ?", (m["id"],)).fetchone()[0], "playlist")
+        self.assertEqual(self.arquivos(), [])
+
+    async def test_ordem_com_um_lado_so_e_palpite(self):
+        id_ = await self.na_playlist((-100, None))
+        await self.d.pela_ordem()
+        self.assertIsNone(self.banco.sem_nome(id_)["palpite"])          # ainda procurando de outro jeito
+        self.d._deixar_para_o_dono(id_, dict(motivo="a pesquisa não achou"))
+        await self.d.pela_ordem()
+        self.assertEqual(json.loads(self.banco.sem_nome(id_)["palpite"]), {"motivo": "a pesquisa não achou", "playlist":
+                         {"titulo": "Canção", "artista": "Banda", "disco": "Disco da lista", "segundos": 91.0}})
+
+    async def test_ordem_respeita_o_dono_e_a_letra(self):
+        id_ = await self.na_playlist(recusadas=[{"id": 99, "isrc": None, "titulo": "canção", "artista": "Banda"}])
+        await self.d.pela_ordem()
+        self.assertIsNotNone(self.banco.sem_nome(id_))
+        self.banco.c.execute("UPDATE sem_nome SET recusadas = NULL")
+        self.d._deixar_para_o_dono(id_, dict(titulo="Outra", artista="Gente", motivo="a letra não bateu"))
+        await self.d.pela_ordem()                                       # a letra diz uma, a playlist diz outra: o dono decide
+        self.assertEqual(json.loads(self.banco.sem_nome(id_)["palpite"])["playlist"]["titulo"], "Canção")
+
+    async def test_ordem_espera_o_som_ser_aprendido(self):
+        id_ = await self.na_playlist()
+        self.banco.c.execute("UPDATE impressao SET pronta = 0")
+        await self.d.pela_ordem()
+        self.assertIsNotNone(self.banco.sem_nome(id_))
+        self.banco.c.execute("UPDATE impressao SET pronta = 1")
+        await self.d.pela_ordem()
+        self.assertIsNone(self.banco.sem_nome(id_))
 
     async def test_internet_cai_e_o_servidor_religa(self):
         id_ = await self.nova()
