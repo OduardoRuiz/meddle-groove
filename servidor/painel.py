@@ -194,7 +194,8 @@ class Painel:
     async def musica(self, pedido):
         m = self._musica(pedido)
         versos = self.banco.versos(m["id"])
-        return web.json_response(self._resumo(m, sum(not v["traducao"] for v in versos)) | {"versao": versao(self.banco, m["id"]), "versos": [
+        return web.json_response(self._resumo(m, sum(not v["traducao"] for v in versos)) | {"versao": versao(self.banco, m["id"]),
+            "curiosidades": self.banco.curiosidades(m["id"]), "curiosidades_em": m["curiosidades_em"], "versos": [
             {k: v[k] for k in ("numero", "original", "inicio", "fim", "duvida", "traducao")} for v in versos]}, headers={"Cache-Control": "no-store"})
 
     async def trecho(self, pedido):
@@ -246,6 +247,28 @@ class Painel:
         if not self.escuta or not self.escuta.comecou(m["id"]):
             raise Recusa("Ninguém está ouvindo. Abra o app no celular.", 409)
         return web.json_response({})
+
+    async def apagar_curiosidade(self, pedido):
+        """Pelo texto, e não pela posição: a lista pode ter mudado em outro aparelho."""
+        d = await pedido.json()
+        m = self._musica(pedido)
+        lista = self.banco.curiosidades(m["id"]) or []
+        onde = next((i for i, c in enumerate(lista) if c["texto"] == d["texto"]), None)
+        if onde is None:
+            raise Recusa("Esta curiosidade já não está mais aqui.", 404)
+        tirada = lista.pop(onde)
+        self.banco.mudar_curiosidades(m["id"], lista)
+        self._avisar(m["id"])
+
+        def volta():
+            agora = self.banco.curiosidades(m["id"])
+            if agora is None:                     # o dono corrigiu o nome da música: a curiosidade era do nome antigo
+                raise Recusa("A música mudou de nome depois disso.", 409)
+            if tirada not in agora:
+                agora.insert(onde, tirada)
+                self.banco.mudar_curiosidades(m["id"], agora)
+                self._avisar(m["id"])
+        return web.json_response({"desfazer": self._pode_desfazer(volta)})
 
     def _sumir(self, pasta, nome):
         if nome:
@@ -421,7 +444,7 @@ class Painel:
                 web.get(f"{API}/pedido", self.pedido_md), web.post(f"{API}/entrar", self.entrar), web.post(f"{API}/sair", self.sair),
                 web.post(API + r"/desfazer/{n:\d+}", self.desfazer), web.post(API + r"/musica/{id:\d+}/nome", self.corrigir_nome),
                 web.delete(API + r"/musica/{id:\d+}", self.apagar_musica), web.post(API + r"/musica/{id:\d+}/comecou", self.comecou),
-                web.post(API + r"/musica/{id:\d+}/ler", self.ler_letra),
+                web.delete(API + r"/musica/{id:\d+}/curiosidade", self.apagar_curiosidade), web.post(API + r"/musica/{id:\d+}/ler", self.ler_letra),
                 web.post(API + r"/musica/{id:\d+}/letra", self.salvar_letra), web.post(API + r"/musica/{id:\d+}/traducao", self.traduzir_a_mao),
                 web.post(API + r"/sem_nome/{id:\d+}/nome", self.dar_nome), web.delete(API + r"/sem_nome/{id:\d+}", self.apagar_sem_nome),
                 web.post(f"{API}/procurar", self.procurar), web.post(f"{API}/traducoes", self.receber_traducao)]

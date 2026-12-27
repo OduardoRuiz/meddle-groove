@@ -246,7 +246,8 @@ O de verdade é `servidor/telas/painel.html`; o que o servidor entrega está em 
 - [x] Avisar antes de sair com alteração não salva.
 - [x] Marcar o tempo com a posição real da música, pelas mensagens da seção 12.
 - [x] A mais que na prévia: corrigir nome, banda, disco e ano de uma música, e apagar música, com confirmação e Desfazer.
-- [ ] Ainda não aparecem: Saúde e backup, gasto da API, disco para confirmar, foto, trocar capa e curiosidades.
+- [ ] Ainda não aparecem: Saúde e backup, gasto da API, disco para confirmar, foto e trocar capa.
+- [x] Curiosidades na página da música: texto, link da fonte, "Ver o trecho da página" fechado e Apagar, sem confirmação porque há Desfazer.
 
 ### Tradução por arquivo: o pedido pronto [Decidido 26/12/2026]
 O botão de baixar (ou copiar) não entrega só as letras. Entrega um **pedido completo para a IA**, em Markdown: como traduzir, como devolver e os versos.

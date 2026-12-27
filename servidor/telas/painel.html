@@ -144,6 +144,10 @@ main { padding: 40px clamp(20px, 4vw, 56px) 64px; max-width: 1240px; width: 100%
 .fato { padding: 16px 0; }
 .fato > span { display: block; margin-top: 6px; font-size: 14px; }
 .fato .acoes { margin: 12px 0 0; }
+.fato a { color: var(--ping-teal); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.fato summary { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--text-muted); cursor: pointer; } .fato summary:hover { color: var(--text-main); }
+.fato blockquote { padding-left: 14px; border-left: 2px solid var(--crt-grid); font-size: 15px; color: var(--text-muted); }
+#curios { margin-bottom: 36px; } #curios h2:focus { outline: none; }
 .vizinhas { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 36px; padding-top: 12px; border-top: 1px solid var(--linha); }
 .vizinhas a { min-width: 0; padding: 8px 0; } .vizinhas a:hover { color: var(--amber-led); }
 .vizinhas a > * { display: block; } .vizinhas > :last-child { text-align: right; }
@@ -449,6 +453,15 @@ function mais() { return '<h1>Mais</h1><div class="linhas" style="margin-top:18p
 function tranca() { return D.liberado ? 'Alterações liberadas<br><button data-ac="trava">Travar de novo</button>' : 'Só leitura<br><button data-ac="entra">Entrar para alterar</button>'; }
 
 /* ================= música ================= */
+function curiosidades(m) {
+  var c = m.curiosidades, em = '<section id="curios"><h2 tabindex="-1">Curiosidades</h2>';
+  if (!c || !c.length) return em + (c ? nada('Você apagou todas.', 'Não procuro outras para esta música.') : m.curiosidades_em ? nada('Nenhuma com fonte confiável.', 'Procuro de novo daqui a um mês.') : nada('Ainda não procurei.', 'Está na fila. O computador que tem o Gemini precisa estar ligado.')) + '</section>';
+  return em + '<div class="linhas">' + c.map(function (x, n) {
+    return '<div class="fato"><p>' + h(x.texto) + '</p><span class="fraco">Fonte: <a href="' + h(x.link) + '" target="_blank" rel="noopener noreferrer">' + h(x.fonte) + '</a></span>' +
+      (x.prova ? '<details><summary>Ver o trecho da página</summary><blockquote>' + h(x.prova) + '</blockquote></details>' : '') +
+      (D.liberado ? '<div class="acoes"><button class="botao" data-ac="tiraCurio" data-n="' + n + '">Apagar</button></div>' : '') + '</div>';
+  }).join('') + '</div></section>';
+}
 function musica(id) {
   var m = MUS[id], sit = m.letra, v = m.versos, comTempo = sit === 'ok' || sit === 'rascunho', g = grupoDe(id), i = g.m.findIndex(function (x) { return x.id === m.id; }), pt = m.traducao === 'nao_precisa';
   var aviso = { rascunho: 'Rascunho: a letra foi tirada do som e pode ter erros. A tradução espera a sua aprovação.', sem_tempo: 'Esta letra não tem o tempo dos versos. Na TV, ela aparece parada.' }[sit] || (m.traducao === 'fila' ? 'Falta traduzir ' + plural(m.faltam, 'verso', 'versos') + '.' : '');
@@ -464,8 +477,8 @@ function musica(id) {
   return '<a class="volta" href="#/' + (g.m.length > 1 ? 'disco/' + g.m[0].id : 'discos') + '">‹ ' + (g.m.length > 1 ? h(g.nome) : 'Discos') + '</a><div id="ficha" class="som"><span class="capa">' + capa(m.capa) + '</span><div><h1>' + h(m.titulo) + '</h1><div class="banda">' + h(m.artista) + '</div><div class="dados">' + [m.disco && h(m.disco), m.ano, m.duracao && tempo(m.duracao)].filter(Boolean).join(', ') + '</div>' +
     (D.liberado ? '<div class="acoes"><a class="botao" href="#/musica/' + id + '/nome">Corrigir nome</a><button class="botao" data-ac="querApagar">Apagar música</button></div>' : '') + '</div></div>' +
     (certeza ? '<div class="certeza"><p><strong>Apagar “' + h(m.titulo) + '”?</strong></p><p>Ela sai do histórico e da biblioteca, com a letra, a tradução e o som aprendido. Se tocar de novo, entra como música nova.</p><div class="acoes"><button class="botao perigo" data-ac="apaga">Apagar</button><button class="botao" data-ac="naoApaga">Cancelar</button></div></div>' : '') +
-    '<div class="colunas som"><section><h2>Letra</h2>' + bLetra + letra + '</section><section><h2>Quando tocou</h2>' + (toques.length ? '<div class="linhas toques">' + toques.slice(0, 8).map(function (t) { return '<p><span>' + dia(t.inicio) + ', às ' + hora(t.inicio) + '</span><span class="fraco">' + tempo(t.tocou) + (QUEM[t.quem] ? ', ' + QUEM[t.quem].toLowerCase() : '') + '</span></p>'; }).join('') + '</div>' : nada('Não tocou recentemente.', '')) +
-    (m.ouvido === null ? '' : '<p class="fraco guardado">A biblioteca já aprendeu ' + m.ouvido + '% do som desta música.</p>') + '</section></div><nav class="vizinhas" aria-label="Outras músicas do disco">' + viz(i - 1, '‹ Anterior') + viz(i + 1, 'Próxima ›') + '</nav>';
+    '<div class="colunas som"><section><h2>Letra</h2>' + bLetra + letra + '</section><div>' + curiosidades(m) + '<section><h2>Quando tocou</h2>' + (toques.length ? '<div class="linhas toques">' + toques.slice(0, 8).map(function (t) { return '<p><span>' + dia(t.inicio) + ', às ' + hora(t.inicio) + '</span><span class="fraco">' + tempo(t.tocou) + (QUEM[t.quem] ? ', ' + QUEM[t.quem].toLowerCase() : '') + '</span></p>'; }).join('') + '</div>' : nada('Não tocou recentemente.', '')) +
+    (m.ouvido === null ? '' : '<p class="fraco guardado">A biblioteca já aprendeu ' + m.ouvido + '% do som desta música.</p>') + '</section></div></div><nav class="vizinhas" aria-label="Outras músicas do disco">' + viz(i - 1, '‹ Anterior') + viz(i + 1, 'Próxima ›') + '</nav>';
 }
 function campo(rot, i, v, extra) { return '<label>' + rot + '<input class="busca larga" data-m="' + i + '" maxlength="200" value="' + h(v) + '"' + (extra || '') + '></label>'; }
 
@@ -685,6 +698,10 @@ var ACOES = {
   querApagar: function () { certeza = true; desenha(); $('[data-ac=naoApaga]').focus(); },
   naoApaga: function () { certeza = false; desenha(); },
   apaga: function () { var id = location.hash.split('/')[2]; altera('DELETE', '/musica/' + id, undefined, '“' + musicaDe(id).titulo + '” apagada.', '#/discos'); },
+  tiraCurio: function (b) {
+    var id = location.hash.split('/')[2], c = MUS[id].curiosidades, x = c[+b.dataset.n]; b.disabled = true;
+    api('DELETE', '/musica/' + id + '/curiosidade', { texto: x.texto }).then(function (j) { c.splice(c.indexOf(x), 1); avisa('Curiosidade apagada.', j.desfazer); desenha(); var t = $('#curios h2'); if (t) t.focus({ preventScroll: true }); }).catch(function (e) { b.disabled = false; avisa(e.message); });
+  },
   salvaNome: function () { altera('POST', '/musica/' + ed.id + '/nome', { titulo: ed.nome[0], artista: ed.nome[1], disco: ed.nome[2], ano: ed.nome[3] }, 'Nome salvo.', '#/musica/' + ed.id); },
   tira: function (b) { ed.v.splice(+b.dataset.n, 1); ed.mudou = true; desenha(); },
   cancela: function () { var u = '#/musica/' + ed.id; delete MUS[ed.id]; ed = null; location.hash = u; },

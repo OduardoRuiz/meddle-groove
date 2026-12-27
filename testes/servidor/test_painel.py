@@ -2,6 +2,7 @@
 import asyncio
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -90,6 +91,27 @@ class TestePainel(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.pede("GET", "/tudo"))[1]["liberado"])
         await self.pede("POST", "/sair")
         self.assertEqual((await self.pede("DELETE", f"/musica/{self.id}"))[0], 401)
+
+    # --- curiosidades ---
+    async def test_apagar_curiosidade_e_desfazer(self):
+        a, b = ({"texto": t, "fonte": "x.exemplo", "link": "https://x.exemplo/a", "prova": "p"} for t in ("Primeira", "Segunda"))
+        self.assertIsNone((await self.pede("GET", f"/musica/{self.id}"))[1]["curiosidades"])
+        self.banco.salvar_curiosidades(self.id, [a, b])
+        self.canal.tocar(self.banco.mensagem_musica(self.id), 1.0, 0.0)
+        antes, caminho = self.retrato(), f"/musica/{self.id}/curiosidade"
+        codigo, r = await self.pede("DELETE", caminho, texto="Primeira")
+        self.assertEqual((codigo, (await self.pede("GET", f"/musica/{self.id}"))[1]["curiosidades"]), (200, [b]))
+        self.assertEqual([c["texto"] for c in self.canal.musica["curiosidades"]], ["Segunda"])          # some da tela na hora
+        self.assertEqual((await self.pede("DELETE", caminho, texto="Primeira"))[0], 404)
+        self.assertEqual((await self.pede("POST", f"/desfazer/{r['desfazer']}"))[0], 200)
+        self.assertEqual(self.retrato(), antes)
+        for t in ("Primeira", "Segunda"):
+            _, r = await self.pede("DELETE", caminho, texto=t)
+        self.assertEqual(self.banco.curiosidades(self.id), [])
+        self.assertEqual(self.banco.sem_curiosidades(time.time() * 2), [])                              # apagou todas: não procura de novo
+        self.banco.corrigir_nome(self.id, "Outra", "Banda", None, None)
+        self.assertEqual((await self.pede("POST", f"/desfazer/{r['desfazer']}"))[0], 409)
+        self.assertIsNone(self.banco.curiosidades(self.id))
 
     # --- apagar ---
     async def test_apagar_e_desfazer(self):

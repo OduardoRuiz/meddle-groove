@@ -162,6 +162,16 @@ class Banco:
             self.c.execute("UPDATE musica SET curiosidades = ?, curiosidades_em = ? WHERE id = ?",
                            (json.dumps(lista, ensure_ascii=False) if lista else None, time.time(), musica_id))
 
+    def curiosidades(self, musica_id):
+        """A lista, ou None se não há nenhuma guardada. Vazia: o dono apagou todas, e elas não são procuradas de novo."""
+        m = self.musica(musica_id)
+        return json.loads(m["curiosidades"]) if m and m["curiosidades"] else None
+
+    def mudar_curiosidades(self, musica_id, lista):
+        """O dono apagou ou trouxe de volta. A data da busca não muda."""
+        with self.c:
+            self.c.execute("UPDATE musica SET curiosidades = ? WHERE id = ?", (json.dumps(lista, ensure_ascii=False), musica_id))
+
     def sem_curiosidades(self, procuradas_antes_de):
         """As que nunca foram procuradas, e as que não deram nada há muito tempo."""
         return self.c.execute("SELECT * FROM musica WHERE curiosidades IS NULL AND coalesce(curiosidades_em, 0) < ? ORDER BY id", (procuradas_antes_de,)).fetchall()
