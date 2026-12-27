@@ -1,0 +1,39 @@
+# Meddle Groove
+
+Um aparelho para a sala que escuta a música tocando no ambiente (vitrola, CD, caixa Bluetooth) e mostra capa, artista e a letra no tempo certo,
+verso a verso, com tradução.
+
+> **Em construção.** Os reconhecedores foram testados um a um e as telas estão desenhadas. O servidor que junta tudo está sendo feito agora.
+
+## A ideia
+1. Um microfone ouve uns 10 segundos.
+2. O servidor procura numa **biblioteca própria**, que funciona sem internet e aprende com o uso.
+3. Se não achar, pergunta ao **Shazam** e, por último, **transcreve o canto** e procura pela letra.
+4. As telas da casa mostram a mesma música, no mesmo verso.
+
+A meta é rodar numa TV Box antiga reaproveitada: processador ARM de 32 bits, 1 GB de memória e um cartão como disco.
+
+## O que os testes mostraram
+| Teste | Resultado |
+|---|---|
+| Biblioteca própria (Olaf), simulação com 10 s de som, ruído e velocidade fora | 92 a 98% com cadastro pelo microfone, nenhuma resposta errada |
+| Biblioteca com 290 horas artificiais na TV Box | 3,3 a 4,8 s por consulta; 86% na simulação mais difícil |
+| Shazam, 20 músicas com eco e ruído | 16 reconhecidas, nenhuma errada |
+| Transcrição do canto (Whisper) com busca | 11 de 20: serve de reserva |
+
+São amostras pequenas, e a vitrola de verdade ainda não foi testada. Para chegar à velocidade da TV Box foi preciso adaptar o Olaf a 32 bits e à
+leitura lenta do cartão: ver `testes/olaf_caixa`.
+
+## Pastas
+| Pasta | O que tem |
+|---|---|
+| `previa/` | desenho das telas (`index.html`) e do painel (`painel.html`), com músicas inventadas. Abra no navegador |
+| `testes/` | os testes de viabilidade |
+| `catalogo/` | ferramentas para catalogar os discos |
+| `STYLE.md` | guia visual e o formato das mensagens entre servidor e telas |
+
+## Créditos e licença
+Reconhecimento de som com o [Olaf](https://github.com/JorenSix/Olaf), de Joren Six (AGPL-3.0). Fontes Fredoka e IBM Plex, com licença em
+`previa/fontes`. Este projeto usa a licença [AGPL-3.0](LICENSE).
+
+Nenhuma música, letra ou capa faz parte do repositório.

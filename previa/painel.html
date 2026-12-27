@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meddle Groove · painel (prévia)</title>
+<link rel="icon" href="data:,">
+<!--
+  Prévia do painel de administração. Tudo aqui é inventado: discos, bandas, músicas e números.
+  Abre no computador e no celular (não na TV), então pode usar CSS mais novo que o index.html.
+
+  Endereço:  painel.html#/inicio  #/discos  #/disco/0  #/musica/0/2  #/historico
+             #/letras  #/desconhecidas  #/sem/0  #/confirmar  e, com as alterações liberadas, #/musica/0/2/revisar  /trocar  /tempo  /traduzir   #/traducao   #/saude
+             ?vazio=1 mostra o primeiro dia de uso   ?anima=1 liga o movimento em aparelho que pede menos   ?mal=1 mostra a caixa com problemas   ?livre=1 já abre liberado para alterar
+  Tecla:     D abre o painel de teste
+-->
+<style>
+@font-face { font-family: 'Fredoka'; font-weight: 300 700; src: url(fontes/fredoka.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 100 700; src: url(fontes/plex-sans.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; src: url(fontes/plex-mono-400.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; src: url(fontes/plex-mono-600.woff2) format('woff2'); }
+
+:root {
+  --fundo: #050F14; --crt-bg: #081C21; --crt-bg-mid: #0D2C33; --crt-grid: #1E4D57;
+  --text-main: #F0E8D5; --text-muted: #8FB1B8; --vu-paper: #E6D3A3;
+  --ping-teal: #43B8AC; --amber-led: #E89238; --status-ok: #6E9E75; --err-text: #E0776B; --bakelite: #1F1E1C;
+  --linha: rgba(143,177,184,.16);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { min-height: 100vh; background: var(--fundo); color: var(--text-main); font: 16px/1.45 'IBM Plex Sans', sans-serif; -webkit-font-smoothing: antialiased; }
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; background:
+  radial-gradient(ellipse 60% 70% at 0% 0%, rgba(24,82,94,.5), rgba(5,15,20,0) 100%),
+  radial-gradient(ellipse 55% 60% at 100% 100%, rgba(24,82,94,.4), rgba(5,15,20,0) 100%); }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; text-align: left; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--amber-led); outline-offset: 2px; border-radius: 4px; }
+.num { font-family: 'IBM Plex Mono', monospace; font-size: .875em; }
+.fraco { color: var(--text-muted); }
+h1 { font: 600 34px/1.1 'Fredoka', sans-serif; letter-spacing: .01em; text-wrap: balance; }
+h2 { font: 500 20px/1.2 'Fredoka', sans-serif; letter-spacing: .01em; margin-bottom: 10px; }
+
+/* ---------- estrutura ---------- */
+#app { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+#menu { position: sticky; top: 0; height: 100vh; padding: 28px 16px 20px; display: flex; flex-direction: column; border-right: 1px solid var(--linha); }
+#marca { font: 600 21px/1 'Fredoka', sans-serif; letter-spacing: .04em; padding: 0 12px 26px; }
+#menu nav { display: grid; gap: 2px; }
+#menu nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text-muted); }
+#menu nav a.so-cel { display: none; }
+#menu nav a:hover { color: var(--text-main); background: rgba(143,177,184,.07); }
+#menu nav a.aqui { color: var(--text-main); background: var(--crt-bg-mid); }
+#menu nav svg { flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#menu nav a.aqui svg { stroke: var(--amber-led); }
+#menu .conta { margin-left: auto; color: var(--amber-led); }
+#tranca { margin-top: auto; padding: 14px 12px 0; border-top: 1px solid var(--linha); font-size: 14px; color: var(--text-muted); }
+.trancaCel { margin-top: 26px; color: var(--text-muted); }
+.trancaCel button { min-height: 44px; color: var(--text-main); text-decoration: underline; text-underline-offset: 3px; }
+#tranca button { color: var(--text-main); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--crt-grid); min-height: 32px; }
+main { padding: 40px clamp(20px, 4vw, 56px) 64px; max-width: 1240px; width: 100%; }
+.so-cel { display: none; }
+
+/* ---------- peças ---------- */
+.botao { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--crt-grid); }
+.botao:hover { border-color: var(--text-muted); }
+.botao.forte { background: var(--amber-led); border-color: var(--amber-led); color: var(--bakelite); font-weight: 600; }
+.capa { display: block; border-radius: 6px; overflow: hidden; background: var(--crt-bg-mid); aspect-ratio: 1; flex: none; }
+.capa svg { display: block; width: 100%; height: 100%; }
+.corta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aviso { color: var(--amber-led); }
+.erro { color: var(--err-text); }
+.linhas > * { border-top: 1px solid var(--linha); }
+.linhas > *:last-child { border-bottom: 1px solid var(--linha); }
+.nada { max-width: 34em; padding: 22px 0; color: var(--text-muted); }
+.nada strong { display: block; font-weight: 600; color: var(--text-main); }
+
+/* ---------- início ---------- */
+#agora { position: relative; overflow: hidden; display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 28px; align-items: center; margin-bottom: 40px; padding: 24px 24px 46px;
+         border-radius: 14px; background: linear-gradient(120deg, var(--crt-bg-mid), var(--crt-bg)); }
+#agora .capa { border: 4px solid var(--text-main); border-radius: 10px; }
+#agora .estado { display: flex; align-items: center; gap: 9px; color: var(--amber-led); font-size: 15px; }
+#agora .estado i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+#agora .estado.ouve { color: var(--ping-teal); }
+#agora .nome { font: 700 46px/1 'Fredoka', sans-serif; letter-spacing: .03em; text-transform: uppercase; margin: 10px 0 8px; overflow-wrap: anywhere; }
+#agora .banda { font: 500 20px/1.2 'Fredoka', sans-serif; }
+#agora .onde { margin-top: 10px; color: var(--amber-led); }
+#agora .onde + .num { display: block; margin-top: 6px; color: var(--text-muted); }
+#agora .verOnda { position: absolute; left: 0; bottom: 6px; width: 200%; height: 34px; animation: anda 24s linear infinite; }
+.verOnda path { fill: none; stroke: var(--ping-teal); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+@keyframes anda { to { transform: translateX(-50%); } }
+.vinil { width: 100%; height: auto; display: block; }
+.colunas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px 48px; }
+.pend { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 62px; padding: 8px 4px; }
+.pend:hover, .toque:hover, .faixa:hover { background: rgba(143,177,184,.06); }
+.pend b { font: 600 24px/1 'Fredoka', sans-serif; color: var(--amber-led); }
+.pend small { display: block; font-size: 14px; color: var(--text-muted); }
+.seta { color: var(--text-muted); font-size: 20px; }
+.toque { display: grid; grid-template-columns: 50px 44px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 62px; padding: 8px 4px; }
+.toque .capa { width: 44px; border-radius: 4px; }
+.toque .t, .faixa .t { display: block; }
+.toque small { display: block; font-size: 14px; color: var(--text-muted); }
+.toque .como { font-size: 14px; color: var(--text-muted); }
+.maisum { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; color: var(--ping-teal); }
+#saude { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--linha); font-size: 15px; color: var(--text-muted); }
+
+/* ---------- discos ---------- */
+.topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; margin-bottom: 24px; }
+.abas { display: flex; gap: 26px; }
+.abas a { font: 600 34px/1.1 'Fredoka', sans-serif; letter-spacing: .01em; color: rgba(143,177,184,.6); padding-bottom: 8px; border-bottom: 3px solid transparent; }
+.abas a:hover { color: var(--text-muted); }
+.abas a.aqui { color: var(--text-main); border-color: var(--amber-led); }
+.filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 26px; }
+.busca { flex: 1 1 240px; max-width: 380px; min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--crt-grid); background: rgba(8,28,33,.8); }
+.busca::placeholder { color: var(--text-muted); }
+.escolha { min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid transparent; color: var(--text-muted); }
+.escolha:hover { color: var(--text-main); }
+.escolha.on { color: var(--text-main); background: var(--crt-bg-mid); border-color: var(--crt-grid); }
+#grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 30px 24px; }
+.disco .capa { border: 3px solid transparent; border-radius: 9px; transition: border-color .15s; }
+.disco:hover .capa, .disco:focus-visible .capa { border-color: var(--text-main); }
+.disco b { display: block; margin-top: 10px; font: 500 18px/1.2 'Fredoka', sans-serif; }
+.disco span { display: block; font-size: 15px; }
+.disco .aviso { font-size: 14px; margin-top: 2px; }
+
+/* ---------- disco aberto ---------- */
+.volta { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0 12px; color: var(--ping-teal); }
+#ficha { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 32px; align-items: end; margin-bottom: 34px; }
+#ficha .capa { border: 5px solid var(--text-main); border-radius: 12px; }
+#ficha h1 { font-size: 46px; font-weight: 700; margin-bottom: 8px; }
+#ficha .banda { font: 500 22px/1.2 'Fredoka', sans-serif; }
+#ficha .dados { margin: 12px 0 0; color: var(--amber-led); }
+#ficha .acoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.faixa { display: grid; grid-template-columns: 30px minmax(0, 1.7fr) 56px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: center; min-height: 52px; padding: 6px 4px; }
+.cab { min-height: 34px; color: var(--text-muted); font-size: 14px; border-top: 0 !important; }
+.cab:hover { background: none; }
+.faixa .est { font-size: 15px; color: var(--text-muted); }
+.faixa .est.aviso { color: var(--amber-led); } .faixa .est.erro { color: var(--err-text); }
+.lado { padding: 18px 4px 6px; font: 500 17px/1 'Fredoka', sans-serif; border-top: 0 !important; }
+
+/* ---------- música aberta ---------- */
+#ficha.som { grid-template-columns: 148px minmax(0, 1fr); align-items: center; }
+#ficha.som h1 { font-size: 40px; overflow-wrap: anywhere; }
+.colunas.som { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; }
+.recado { margin-bottom: 14px; color: var(--text-muted); }
+.recado.aviso { color: var(--amber-led); }
+.letra { list-style: none; max-width: 40em; }
+.letra li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 9px 0; }
+.letra.semhora li { grid-template-columns: minmax(0, 1fr); }
+.letra p { font-size: 18px; line-height: 1.35; }
+.letra .tr { font-size: 16px; color: var(--vu-paper); opacity: .85; margin-top: 2px; }
+.som .acoes { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 16px; }
+.fato { padding: 16px 0; }
+.fato > span { display: block; margin-top: 6px; font-size: 14px; }
+.fato .acoes { margin: 12px 0 0; }
+.vizinhas { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 36px; padding-top: 12px; border-top: 1px solid var(--linha); }
+.vizinhas a { min-width: 0; padding: 8px 0; } .vizinhas a:hover { color: var(--amber-led); }
+.vizinhas a > * { display: block; } .vizinhas > :last-child { text-align: right; }
+
+/* ---------- letras: lista e edição ---------- */
+.toque.curta { grid-template-columns: 44px minmax(0, 1fr) auto; }
+.lk { color: var(--ping-teal); text-decoration: underline; text-underline-offset: 3px; }
+.botao:disabled { opacity: .4; cursor: default; }
+.cabEd { display: flex; align-items: center; gap: 18px; margin-bottom: 16px; }
+.cabEd .capa { width: 76px; border: 3px solid var(--text-main); border-radius: 8px; }
+.edita { max-width: 720px; margin-top: 18px; }
+.ev { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-bottom: 8px; }
+/* field-sizing: o campo cresce com o verso */
+.ev textarea { field-sizing: content; resize: none !important; padding: 10px 14px !important; line-height: 1.4 !important; }
+textarea { width: 100%; min-height: 46px; padding: 0 14px; font-size: 17px; border-radius: 8px; border: 1px solid var(--linha); background: rgba(8,28,33,.8); }
+.ev textarea:hover, textarea:hover { border-color: var(--crt-grid); }
+.ev.duv textarea { border-color: var(--amber-led); color: #F3BE85; }
+.tira { min-height: 44px; padding: 0 8px; color: var(--text-muted); font-size: 15px; }
+.tira:hover { color: var(--err-text); }
+textarea { display: block; padding: 12px 14px; font-family: inherit; line-height: 1.5; color: inherit; resize: vertical; }
+textarea::placeholder { color: var(--text-muted); }
+.colunas.troca { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 26px; }
+#leitura .letra { margin-top: 12px; } #leitura .letra p { font-size: 16px; } #leitura .letra li { padding: 5px 0; }
+.barra { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 26px; padding: 12px 14px; border-radius: 12px 12px 0 0; background: var(--crt-bg-mid); }
+.tocador { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; padding: 18px 20px; border-radius: 12px; background: var(--crt-bg-mid); }
+.tocador .botao { flex: none; }
+.tocador .estado { color: var(--text-muted); } .tocador.on .estado { color: var(--amber-led); }
+.relogio { font-size: 34px; line-height: 1.15; }
+.desloca { margin-bottom: 30px; }
+.passos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.passos output { min-width: 150px; text-align: center; }
+.mv { display: grid; grid-template-columns: 66px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 48px; padding: 6px 10px; }
+.mv:hover { background: rgba(143,177,184,.06); }
+.mv .num { color: var(--text-muted); } .mv .fora { font-size: 14px; }
+.mv.sel { background: var(--crt-bg-mid); box-shadow: inset 3px 0 0 var(--amber-led); }
+.mv.agora .tx { font-weight: 600; } .mv.agora .num { color: var(--amber-led); }
+#recado { position: fixed; z-index: 8; left: 50%; bottom: 24px; display: flex; align-items: center; gap: 18px; width: max-content; max-width: calc(100vw - 32px); padding: 6px 18px; min-height: 52px; border-radius: 10px; background: var(--vu-paper); color: var(--bakelite); transform: translate(-50%, 20px); opacity: 0; visibility: hidden; transition: transform .2s, opacity .2s, visibility .2s; }
+#recado.on { transform: translate(-50%, 0); opacity: 1; visibility: visible; }
+#recado button { min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- sem nome ---------- */
+.grupo { margin-bottom: 34px; }
+.trecho { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 18px; align-items: center; margin-bottom: 34px; padding: 18px 20px; border-radius: 12px; background: var(--crt-bg-mid); }
+.play { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--amber-led); color: var(--bakelite); }
+.play svg { width: 32px; height: 32px; fill: currentColor; } .play .para, .on .play .vai { display: none; } .on .play .para { display: block; }
+.trecho .onda { position: relative; height: 56px; }
+.barras { width: 100%; height: 100%; display: block; fill: var(--crt-grid); } .barras .foi { fill: var(--ping-teal); }
+.onda input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.onda:focus-within { outline: 2px solid var(--amber-led); outline-offset: 4px; border-radius: 4px; }
+.palpite { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 18px; margin-bottom: 30px; }
+.palpite b { display: block; font: 600 24px/1.15 'Fredoka', sans-serif; } .palpite p { margin: 6px 0 0; } .palpite .acoes { margin: 12px 0 0; }
+.busca.larga { display: block; width: 100%; max-width: none; margin-bottom: 8px; }
+#achados .toque { width: 100%; } .semAchar { margin: 12px 0 4px; }
+.amao { padding-top: 10px; } .amao label { display: block; color: var(--text-muted); font-size: 15px; } .amao input { margin-top: 4px; color: var(--text-main); font-size: 16px; }
+.pistas dl { margin-bottom: 30px; } .pistas dt { color: var(--text-muted); font-size: 15px; } .pistas dd { margin: 2px 0 14px; } .pistas .lk { display: inline-block; padding: 8px 0; }
+.foto { position: relative; margin-top: 12px; cursor: pointer; } .foto input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; } .foto:focus-within { outline: 2px solid var(--amber-led); outline-offset: 2px; }
+#foto { min-height: 24px; margin-top: 6px; } .fimPistas { margin-top: 18px; } .fimPistas ~ .botao { margin-top: 12px; }
+.faixa.conf { grid-template-columns: 30px minmax(0, 1.7fr) 72px 90px minmax(0, 1fr); } .faixa.conf:hover { background: none; }
+.acoes.solta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+
+/* ---------- tradução ---------- */
+.gasto { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; margin-bottom: 38px; padding: 22px 24px; border-radius: 12px; background: var(--crt-bg-mid); }
+.valor { flex: 1 1 320px; max-width: 540px; } .valor b { font: 600 34px/1.2 'Fredoka', sans-serif; }
+.medida { height: 8px; margin: 10px 0; border-radius: 4px; background: rgba(5,15,20,.6); overflow: hidden; } .medida i { display: block; height: 100%; border-radius: 4px; background: var(--ping-teal); } .medida .cheio { background: var(--amber-led); }
+.gasto .acoes { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; } .limite { font-size: 15px; color: var(--text-muted); } .limite input { display: block; width: 190px; margin-top: 4px; color: var(--text-main); } #erroLim { flex: 1 0 100%; } #erroLim:empty { display: none; }
+.passo { list-style: none; counter-reset: p; margin-top: 18px; } .passo > li { counter-increment: p; position: relative; padding: 0 0 22px 40px; } .passo > li::before { content: counter(p); position: absolute; left: 0; top: -2px; width: 27px; height: 27px; border-radius: 50%; background: var(--crt-bg-mid); color: var(--amber-led); text-align: center; line-height: 27px; font-weight: 600; }
+.passo .acoes { margin: 12px 0 4px !important; } .passo textarea { margin-top: 12px; font-size: 16px; } #confere { margin-top: 16px; } #confere .botao { margin-top: 14px; }
+.cola { display: block; margin-top: 16px; font-size: 15px; color: var(--text-muted); } .cola textarea { margin-top: 6px; color: var(--text-main); }
+.relato { margin-bottom: 28px; padding: 18px 20px; border-radius: 12px; background: var(--crt-bg-mid); } .relato h2 { font-size: 17px; overflow-wrap: anywhere; }
+.faltou { list-style: none; margin: 6px 0; font-size: 15px; } .faltou li { padding: 3px 0; } .faltou .num { color: var(--text-muted); margin-right: 6px; }
+.et { align-items: start; margin-bottom: 18px; } .et > .num { padding-top: 3px; } .et p { margin-bottom: 6px; } .edita .et { grid-template-columns: 44px minmax(0, 1fr); }
+
+/* ---------- saúde e backup ---------- */
+#saude a { min-height: 32px; display: inline-flex; align-items: center; } #saude a:hover { color: var(--text-main); }
+#saude a::before { content: ''; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: var(--status-ok); }
+#saude .ruim { color: var(--err-text); } #saude .ruim::before { background: var(--err-text); border-radius: 1px; } #saude .meio { color: var(--amber-led); } #saude .meio::before { background: var(--amber-led); }
+.bloco { margin-bottom: 46px; } .bloco .topo { margin-bottom: 8px; } .bloco .topo h2 { margin: 0; } .segundo { margin-top: 32px; }
+.apar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; padding: 6px 0 26px; }
+.ap b, .copia b { display: block; font-weight: 600; } .ap small, .med small, .copia small, .nomeS small { display: block; font-size: 14px; color: var(--text-muted); }
+.luz::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--status-ok); }
+.luz.ruim { color: var(--err-text); } .luz.ruim::before { background: var(--err-text); border-radius: 1px; } .luz.fora::before { background: none; border: 2px solid var(--text-muted); }
+.meds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 32px; padding: 20px 24px; border-radius: 12px; background: var(--crt-bg-mid); }
+.med b { display: block; font: 600 30px/1.2 'Fredoka', sans-serif; } .med.ruim b, .med.ruim small { color: var(--err-text); } .med.ruim .medida i { background: var(--err-text); }
+.serv { display: grid; grid-template-columns: 24px minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 64px; padding: 8px 4px; }
+.serv b { font-weight: 600; } .ordem { color: var(--amber-led); }
+.serv .est { display: flex; align-items: center; } .serv .est::before { content: ''; flex: none; width: 9px; height: 9px; margin-right: 9px; border-radius: 50%; background: var(--status-ok); }
+.serv.pausa .est { color: var(--amber-led); } .serv.pausa .est::before { background: var(--amber-led); } .serv.ruim .est { color: var(--err-text); } .serv.ruim .est::before { background: var(--err-text); border-radius: 1px; }
+.serv.fora .est, .serv.teste .est { color: var(--text-muted); } .serv.fora .est::before { background: none; border: 2px solid var(--text-muted); } .serv.teste .est::before { background: var(--ping-teal); }
+.mexe { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 118px; } .sempre { font-size: 14px; color: var(--text-muted); }
+.setinha { width: 44px; height: 44px; text-align: center; border-radius: 8px; color: var(--text-muted); font-size: 19px; } .setinha:hover { background: rgba(143,177,184,.1); color: var(--text-main); }
+.chave { width: 56px; height: 44px; display: grid; place-items: center; } .chave i { position: relative; width: 46px; height: 26px; border-radius: 13px; background: var(--fundo); border: 2px solid var(--text-muted); } .chave i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-muted); transition: transform .15s; }
+.chave[aria-checked=true] i { background: var(--ping-teal); border-color: var(--ping-teal); } .chave[aria-checked=true] i::after { transform: translateX(20px); background: var(--fundo); }
+.copia { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; padding: 8px 4px; }
+.certeza { padding: 18px 20px; border: 0 !important; border-radius: 12px; background: #3A1E1B; margin: 8px 0 14px; } .certeza p { margin-bottom: 8px; max-width: 62ch; } .certeza .acoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.perigo { background: #A83B32; border-color: #A83B32; color: var(--text-main); font-weight: 600; } .outra { margin-top: 32px; } .outra p { max-width: 62ch; }
+.recado.erro { color: var(--err-text); max-width: 72ch; }
+
+/* ---------- histórico ---------- */
+.dia { margin: 30px 0 8px; font: 500 20px/1.2 'Fredoka', sans-serif; }
+.dia:first-of-type { margin-top: 0; }
+
+/* ---------- celular ---------- */
+/* celular deitado: o menu rola por dentro para chegar a todos os itens */
+@media (min-width: 761px) and (max-height: 560px) {
+  #menu { padding: 8px 10px; overflow-y: auto; }
+  #marca { display: none; }
+  #tranca { margin-top: 10px; }
+}
+@media (max-width: 760px) {
+  #app { display: block; }
+  #menu { position: fixed; z-index: 5; top: auto; bottom: 0; left: 0; right: 0; height: auto; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--linha); background: var(--crt-bg); }
+  #marca, #tranca, .so-pc { display: none !important; }
+  #menu nav { grid-template-columns: repeat(5, 1fr); gap: 0; }
+  #menu nav a { position: relative; flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; font-size: 12px; }
+  #menu nav a.aqui { background: none; }
+  #menu .conta { position: absolute; top: 4px; left: 50%; margin-left: 11px; font-size: 12px; }
+  .so-cel, #menu nav a.so-cel { display: flex; }
+  main { padding: 22px 18px 96px; }
+  h1 { font-size: 28px; }
+  #agora { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 16px 16px 44px; margin-bottom: 30px; align-items: start; }
+  #agora .capa { border-width: 3px; }
+  #agora .nome { font-size: 28px; margin: 6px 0 5px; }
+  #agora .banda { font-size: 17px; }
+  .colunas { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .toque { grid-template-columns: 44px 44px minmax(0, 1fr); gap: 12px; }
+  .toque .como { display: none; }
+  .toque .so-cel { display: inline; }
+  .topo { margin-bottom: 18px; }
+  .abas a { font-size: 27px; }
+  .busca { flex-basis: 100%; max-width: none; }
+  .escolha { flex: 1; text-align: center; }
+  #grade { grid-template-columns: 1fr 1fr; gap: 22px 16px; }
+  #ficha { grid-template-columns: 112px minmax(0, 1fr); gap: 16px; align-items: center; margin-bottom: 18px; }
+  #ficha .capa { border-width: 3px; }
+  #ficha h1 { font-size: 27px; margin-bottom: 4px; }
+  #ficha .banda { font-size: 17px; }
+  #ficha .dados { margin-top: 6px; }
+  #ficha .acoes { margin-top: 10px; }
+  #ficha.som { grid-template-columns: 92px minmax(0, 1fr); }
+  #ficha.som h1 { font-size: 27px; }
+  .colunas.som { grid-template-columns: minmax(0, 1fr); }
+  .toque.curta { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .filtros.tres { gap: 6px; } .filtros.tres .escolha { padding: 0 6px; font-size: 15px; }
+  .apar { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 0; } .ap { display: grid; grid-template-columns: 74px minmax(0, 1fr); padding: 10px 0; border-top: 1px solid var(--linha); } .ap small { grid-column: 2; }
+  .meds { grid-template-columns: minmax(0, 1fr); padding: 18px; gap: 20px; }
+  .serv { grid-template-columns: 16px minmax(0, 1fr) auto; gap: 2px 10px; padding: 12px 0; } .serv .est { grid-column: 2; grid-row: 2; font-size: 15px; } .mexe { min-width: 0; grid-row: 1 / 3; grid-column: 3; gap: 0; } .setinha { width: 40px; }
+  .sempre { max-width: 60px; text-align: right; }
+  .trecho { grid-template-columns: 56px minmax(0, 1fr); gap: 6px 14px; padding: 14px 16px; } .play { width: 56px; height: 56px; } .trecho #onde { grid-column: 2; }
+  .palpite { grid-template-columns: 72px minmax(0, 1fr); gap: 14px; }
+  .faixa.conf { grid-template-columns: 24px minmax(0, 1fr) auto; }
+  .cabEd { gap: 14px; } .cabEd .capa { width: 60px; }
+  .ev { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 8px; }
+  .ev textarea { padding: 10px !important; font-size: 16px; } .tira { padding: 0 2px; }
+  .barra { bottom: calc(64px + env(safe-area-inset-bottom)); } .barra .grande { flex: 1 0 100%; min-height: 56px; }
+  .passos { gap: 6px; } .passos .botao { padding: 0 9px; } .passos output { order: -1; flex: 1 0 100%; text-align: left; }
+  .mv { grid-template-columns: 58px minmax(0, 1fr); } .mv .fora { grid-column: 2; } .mv .fora:empty { display: none; }
+  .tocador { padding: 14px 16px; } .tocador .botao { padding: 0 12px; }
+  #recado { bottom: calc(78px + env(safe-area-inset-bottom)); }
+  .cab { display: none; }
+  .faixa { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 10px; min-height: 58px; }
+  .faixa .est { display: none; }
+  .faixa .so-cel { display: block; font-size: 14px; }
+}
+
+/* ---------- painel de teste ---------- */
+#teste { position: fixed; z-index: 9; right: 14px; bottom: 14px; display: none; padding: 12px; background: var(--bakelite); border: 1px solid #5a574f; border-radius: 8px; font: 13px 'IBM Plex Mono', monospace; color: var(--vu-paper); }
+#teste.aberto { display: block; }
+#teste button { min-height: 34px; padding: 0 10px; margin: 6px 4px 0 0; border: 1px solid #5a574f; border-radius: 4px; }
+#teste button.on { background: var(--amber-led); color: var(--bakelite); }
+.calmo * { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="menu"><div id="marca">Meddle Groove</div><nav></nav><div id="tranca"></div></aside>
+  <main id="tela" tabindex="-1"></main>
+</div>
+<div id="recado" role="status"></div>
+<div id="teste"></div>
+
+<script>
+(function () {
+'use strict';
+function $(s) { return document.querySelector(s); }
+function h(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+var q = new URLSearchParams(location.search);
+var vazio = q.get('vazio') === '1', destravado = q.get('livre') === '1', filtro = 'todos', filtroLetra = 'rascunho', ed = null, desfaz = null, busca = '', soDesc = false;
+
+/* ================= dados inventados =================
+   faixa: [nome, duração, letra, tradução, quanto foi ouvido em %]
+   letra: ok | rascunho | semtempo | sem      tradução: ok | fila | rev (a API falhou duas vezes num verso) | pt (não precisa) | espera (letra ainda não confirmada) */
+var DISCOS = [
+  { nome: 'Salt & Static', banda: 'The Slow Lanterns', ano: 1974, m: 'mar', a: [['Lighthouse Hum', '4:02', 'ok', 'ok', 100], ['Copper Weather', '3:27', 'ok', 'ok', 100], ['Tideline', '1:38', 'ok', 'ok', 100]], b: [['Night Ferry', '5:11', 'semtempo', 'ok', 100], ['Radio Kitchen', '2:56', 'ok', 'fila', 100], ['Last Bell', '6:20', 'sem', 'pt', 62]] },
+  { nome: 'Concreto Doce', banda: 'Rua Sem Saída', ano: 2003, m: 'arcos', a: [['Portão', '2:14', 'ok', 'pt', 100], ['Segunda-feira', '1:58', 'rascunho', 'pt', 100], ['Fio Desencapado', '2:41', 'ok', 'pt', 100]], b: [['Laje', '3:05', 'ok', 'pt', 100], ['Troco Errado', '2:22', 'rascunho', 'pt', 100]] },
+  { nome: 'Paper Moons', banda: 'Hollow Avenue', ano: 2019, m: 'luas', a: [['Glass Commute', '3:44', 'ok', 'ok', 100], ['Second Floor', '3:12', 'ok', 'ok', 100], ['Soft Alarm', '4:30', 'ok', 'ok', 100]], b: [['Paper Moons', '5:02', 'ok', 'ok', 100], ['Out by Nine', '2:49', 'ok', 'ok', 100]] },
+  { nome: 'Serra Acima', banda: 'Os Tamanduás Elétricos', ano: 1978, m: 'montes', a: [['Neblina', '4:18', 'ok', 'pt', 100], ['Trem das Dez', '3:36', 'ok', 'pt', 100]], b: [['Serra Acima', '7:45', 'ok', 'pt', 100], ['Café na Chapa', '2:51', 'ok', 'pt', 100]] },
+  { nome: 'Loud Gardens', banda: 'Wren & the Wires', ano: 1996, m: 'folhas', a: [['Ivy', '2:33', 'ok', 'ok', 100], ['Loud Gardens', '3:20', 'rascunho', 'espera', 100], ['Fence Post', '2:47', 'ok', 'fila', 100]], b: [['Mercy Street Bus', '4:09', 'ok', 'fila', 100], ['Dandelion', '3:01', 'ok', 'rev', 100]] },
+  { nome: 'Meia-luz', banda: 'Clara Bento', ano: 1982, m: 'sol', a: [['Meia-luz', '3:58', 'ok', 'pt', 100], ['Janela do Meio', '3:10', 'ok', 'pt', 100]], b: [['Sal Grosso', '2:44', 'ok', 'pt', 100], ['Volta Cedo', '4:21', 'ok', 'pt', 100]] },
+  { nome: 'Third Rail Sermon', banda: 'Pale Commuters', ano: 2021, m: 'faixas', a: [['Ticket Hall', '2:59', 'ok', 'ok', 100], ['Sermon', '4:40', 'ok', 'ok', 38]], b: [['Mind the Dark', '3:33', 'ok', 'ok', 0], ['Terminus', '6:12', 'sem', 'pt', 0]] },
+  { nome: 'Baile de Cometas', banda: 'Orquestra Marginal', ano: 1971, m: 'cometa', a: [['Abertura', '1:20', 'sem', 'pt', 100], ['Baile de Cometas', '5:36', 'ok', 'pt', 100]], b: [['Cauda Longa', '4:47', 'ok', 'pt', 100], ['Órbita', '3:52', 'ok', 'pt', 100]] }
+];
+/* hora, disco, lado, faixa, como reconheceu. disco null = desconhecida */
+var HIST = [
+  ['Hoje, 26 de dezembro', [['20:14', 0, 'a', 2, 'Biblioteca'], ['20:10', 0, 'a', 1, 'Biblioteca'], ['20:06', 0, 'a', 0, 'Biblioteca'], ['19:43', null, '', 0, 'Não reconhecida', '3:31'], ['19:37', 6, 'a', 1, 'Shazam'], ['19:34', 6, 'a', 0, 'Shazam'], ['11:20', 5, 'b', 1, 'Biblioteca'], ['11:17', 5, 'b', 0, 'Biblioteca']]],
+  ['Ontem, 25 de dezembro', [['21:02', 3, 'b', 0, 'Biblioteca'], ['20:58', 3, 'a', 1, 'Biblioteca'], ['20:54', 3, 'a', 0, 'Biblioteca'], ['17:30', null, '', 0, 'Não reconhecida', '2:47'], ['17:26', 1, 'a', 2, 'Pela letra'], ['17:24', 1, 'a', 1, 'Biblioteca']]],
+  ['Quarta, 23 de dezembro', [['22:15', 4, 'a', 1, 'Biblioteca'], ['22:12', 4, 'a', 0, 'Biblioteca'], ['22:01', 7, 'b', 0, 'Biblioteca'], ['21:55', 7, 'a', 1, 'Biblioteca']]]
+];
+/* letras de exemplo: [início em segundos, original, tradução]. Só "Tideline" tem a sua; as outras repetem um exemplo por língua */
+var TIDELINE = [[20, 'The harbor lights are humming low', 'As luzes do porto zumbem baixinho'], [24, 'I left my name beneath the snow', 'Deixei meu nome debaixo da neve'], [28, 'And every radio in every kitchen on the hill was playing something only you and I would know', 'E cada rádio em cada cozinha do morro tocava alguma coisa que só você e eu iríamos conhecer'], [36, 'Stay', 'Fica'], [39, 'Until the water learns our names', 'Até a água aprender nossos nomes'], [50, 'Turn the record, turn the tide', 'Vire o disco, vire a maré'], [54, 'There’s a quiet on the other side', 'Existe um silêncio do outro lado'], [79, 'The morning came in black and gold', 'A manhã chegou em preto e dourado'], [83, 'With a story that the static told', 'Com uma história que o chiado contou'], [88, 'Turn the record, turn the tide', 'Vire o disco, vire a maré'], [92, 'Stay', 'Fica'], [95, 'I’ll be the echo, you be the light', 'Eu serei o eco, você será a luz']];
+var EX_EN = [[12, 'There’s a kettle singing two doors down', 'Tem uma chaleira cantando a duas portas daqui'], [17, 'And the last bus has forgotten this town', 'E o último ônibus esqueceu esta cidade'], [23, 'I keep the porch light on for the rain', 'Deixo a luz da varanda acesa para a chuva'], [29, 'In case it ever learns my name', 'Caso um dia ela aprenda meu nome'], [41, 'Slow down, slow down', 'Vai devagar, vai devagar'], [46, 'We were almost home', 'A gente estava quase em casa']];
+/* rascunhos: o mesmo exemplo com erros de ouvido; o 1 no fim marca os versos em dúvida */
+var RASC_EN = [[12, 'There’s a cattle singing to doors down', '', 1], [17, 'And the last bus has forgotten this town', ''], [23, 'I keep the porch light on for the rain', ''], [29, 'Inkays it never learns my name', '', 1], [41, 'Slow down, slow down', ''], [46, 'We were all most home', '', 1]];
+var RASC_PT = [[9, 'Subi a rua com o sal na mão', '', 1], [13, 'O portão rangeu, ninguém ouviu', ''], [18, 'Tem um rádio velho no meu coração', ''], [22, 'Que só pega estação que já sorriu', '', 1], [34, 'Deixa tocar, deixa tocar', ''], [38, 'A manhã eu conserto o que faltar', '', 1]];
+var EX_PT = [[9, 'Subi a rua com o sol na mão'], [13, 'O portão rangeu, ninguém ouviu'], [18, 'Tem um rádio velho no meu coração'], [22, 'Que só pega a estação que já saiu'], [34, 'Deixa tocar, deixa tocar'], [38, 'Amanhã eu conserto o que faltar']];
+/* curiosidades por "disco/faixa"; na biblioteca de verdade, cada uma tem a página de onde saiu */
+var CURIOS = {
+  '0/2': ['A banda gravou este disco num farol desativado. O som de mar que abre a faixa é de verdade: alguém esqueceu a janela aberta, e ninguém quis regravar.', 'O barquinho da capa foi recortado à mão pela baterista, que nunca tinha feito uma capa na vida.', 'Na primeira prensagem, os lados A e B saíram trocados. Quem comprou naquela semana achou que o disco começava pelo fim.'],
+  '0/3': ['O apito da balsa no refrão foi gravado do cais, com o microfone enrolado num cachecol.'],
+  '1/1': ['A letra foi escrita no verso de uma conta de luz, que a banda guarda até hoje.'],
+  '4/1': ['O jardim do título ficava nos fundos do estúdio e virou estacionamento no ano seguinte.']
+};
+var LETRA = { ok: ['Com tempo', ''], rascunho: ['Rascunho para aprovar', 'aviso'], semtempo: ['Sem o tempo dos versos', ''], sem: ['Sem letra', ''], inst: ['Instrumental', ''] };
+var TRAD = { ok: ['Traduzida', ''], fila: ['Tradução na fila', ''], pt: ['Não precisa', ''], espera: ['Espera a letra', ''], rev: ['Tradução incompleta', 'aviso'] };
+function somOuvido(p) { return p === 100 ? ['Faixa inteira', ''] : p === 0 ? ['Ainda não ouvida', 'aviso'] : ['Ouvida até ' + p + '%', 'aviso']; }
+function faixas(d) { return d.a.concat(d.b); }
+/* pendência = o que o dono pode resolver. Fila de tradução anda sozinha e não conta. */
+function pendencias(d) {
+  var r = faixas(d).filter(function (f) { return f[2] === 'rascunho'; }).length, i = faixas(d).filter(function (f) { return f[4] < 100; }).length, t = [];
+  if (r) t.push(r + (r > 1 ? ' rascunhos' : ' rascunho'));
+  if (faixas(d).some(function (f) { return f[3] === 'rev'; })) t.push('tradução incompleta');
+  if (i) t.push(i + (i > 1 ? ' faixas incompletas' : ' faixa incompleta'));
+  return t.join(', ');
+}
+
+/* ================= capas desenhadas ================= */
+function capa(m) {
+  var c = ['#081C21', '#14505A', '#43B8AC', '#E89238', '#C85A32', '#E6D3A3', '#F0E8D5'], s = '', i;
+  function circ(x, y, r, f, e) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + f + '" ' + (e || '') + '/>'; }
+  if (m === 'mar') return '<img src="capa.svg" alt="" style="display:block;width:100%;height:100%">';
+  if (m === 'arcos') { s = '<rect width="100" height="100" fill="' + c[5] + '"/>'; for (i = 0; i < 5; i++) s += circ(0, 100, 92 - i * 17, [c[4], c[5], c[3], c[5], c[0]][i]); }
+  if (m === 'luas') { s = '<rect width="100" height="100" fill="#123039"/>'; for (i = 0; i < 9; i++) { var x = 20 + (i % 3) * 30, y = 20 + Math.floor(i / 3) * 30; s += circ(x, y, 11, c[6]) + circ(x + (i - 4) * 3.4, y, 11, '#123039'); } }
+  if (m === 'montes') s = '<rect width="100" height="100" fill="' + c[3] + '"/>' + circ(68, 34, 15, c[6]) + '<path d="M0 66 30 34 56 62 74 46 100 70V100H0Z" fill="' + c[4] + '"/><path d="M0 82 24 62 48 80 78 58 100 78V100H0Z" fill="' + c[0] + '"/>';
+  if (m === 'folhas') { s = '<rect width="100" height="100" fill="#24594F"/>'; for (i = 0; i < 16; i++) s += '<path d="M0 25Q0 0 25 0 25 25 0 25Z" fill="' + [c[2], c[5], c[0], c[3]][(i * 7 + (i >> 2)) % 4] + '" transform="translate(' + (i % 4) * 25 + ' ' + (i >> 2) * 25 + ')"/>'; }
+  if (m === 'sol') { s = '<rect width="100" height="100" fill="#5B2A22"/>' + circ(50, 50, 34, c[3]); for (i = 0; i < 6; i++) s += '<rect y="' + (50 + i * 6.4) + '" width="100" height="' + (1.2 + i * .8) + '" fill="#5B2A22"/>'; }
+  if (m === 'faixas') { s = '<rect width="100" height="100" fill="' + c[6] + '"/>'; for (i = 0; i < 5; i++) s += '<path d="M' + (10 + i * 11) + ' 0V' + (30 + i * 5) + 'L' + (30 + i * 11) + ' ' + (62 + i * 3) + 'V100" fill="none" stroke="' + [c[0], c[1], c[2], c[3], c[4]][i] + '" stroke-width="8"/>'; }
+  if (m === 'cometa') { s = '<rect width="100" height="100" fill="' + c[0] + '"/>'; for (i = 0; i < 6; i++) s += '<path d="M72 28 L' + (-10 + i * 9) + ' ' + (74 + i * 9) + '" stroke="' + [c[1], c[2], c[5], c[3], c[4], '#5B2A22'][i] + '" stroke-width="6"/>'; s += circ(72, 28, 14, c[6]); }
+  return '<svg viewBox="0 0 100 100" aria-hidden="true">' + s + '</svg>';
+}
+function vinil() {
+  for (var r = 38, s = ''; r < 96; r += 5) s += '<circle cx="100" cy="100" r="' + r + '"/>';
+  return '<svg class="vinil" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="98" fill="#071318" stroke="#1E4D57"/><g fill="none" stroke="#1E4D57" stroke-width=".7">' + s + '</g><circle cx="100" cy="100" r="31" fill="#0D2C33" stroke="#43B8AC"/><circle cx="100" cy="100" r="3.5" fill="#050F14" stroke="#43B8AC"/></svg>';
+}
+function onda() {
+  for (var x = 0, d = ''; x <= 2400; x += 8) { var a = 2 * Math.PI * x / 1200; d += (x ? 'L' : 'M') + x + ' ' + (20 + (6 * Math.sin(3 * a) + 4 * Math.sin(7 * a + 1) + 2 * Math.sin(13 * a)) * (.6 + .4 * Math.sin(2 * a))).toFixed(1); }
+  return '<svg class="verOnda" viewBox="0 0 2400 40" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '"/></svg>';
+}
+
+/* ================= telas ================= */
+function nada(t, s) { return '<div class="nada"><strong>' + t + '</strong>' + s + '</div>'; }
+function linhaToque(r) {
+  var d = r[1] === null ? null : DISCOS[r[1]], f = d && d[r[2]][r[3]], s = d ? -1 : SEM.map(function (x) { return x.r; }).indexOf(r);
+  return '<a class="toque" href="' + (d ? '#/musica/' + r[1] + '/' + (r[3] + (r[2] === 'b' ? d.a.length : 0)) : r[6] ? '#/historico' : '#/sem/' + s) + '"><span class="num fraco">' + r[0] + '</span><span class="capa">' + (d ? capa(d.m) : vinil()) + '</span><span class="corta"><span class="t corta">' +
+    (d ? h(f[0]) : r[6] ? h(r[6][0]) : '<span class="aviso">Sem nome</span>') + '</span><small class="corta">' + (d ? h(d.banda) : r[6] && r[6][1] ? h(r[6][1]) : 'Tocou por ' + r[5]) + '</small></span><span class="como">' + r[4] + '</span></a>';
+}
+function inicio() {
+  if (vazio) return '<section id="agora"><div>' + vinil() + '</div><div><div class="estado ouve"><i></i>Ouvindo</div><div class="nome">Tudo pronto</div><div class="banda">Coloque um disco para tocar perto do celular.</div></div>' + onda() + '</section>' +
+    '<div class="colunas"><section><h2>Esperando por você</h2>' + nada('Nada por enquanto.', 'Rascunhos de letra e músicas sem nome aparecem aqui quando precisarem da sua ajuda.') + '</section><section><h2>Tocou hoje</h2>' + nada('Nenhuma música ainda.', 'A primeira aparece assim que for reconhecida.') + '</section></div>' + saudeResumo();
+  function p(n, t, s, l) { return '<a class="pend" href="#/' + l + '"><b>' + n + '</b><span>' + t + '<small>' + s + '</small></span><span class="seta" aria-hidden="true">›</span></a>'; }
+  return '<section id="agora"><span class="capa">' + capa('mar') + '</span><div><div class="estado"><i></i>Tocando agora</div><div class="nome">Tideline</div><div class="banda">The Slow Lanterns</div><div class="onde">Salt &amp; Static (1974)</div><span class="num">Lado A, faixa 3</span></div>' + onda() + '</section>' +
+    '<div class="colunas"><section><h2>Esperando por você</h2><div class="linhas">' +
+    (quantas('rascunho') ? p(quantas('rascunho'), 'Letras em rascunho', 'Aprove ou troque pela letra certa', 'letras') : '') + (semNome().length ? p(semNome().length, semNome().length > 1 ? 'Músicas sem nome' : 'Música sem nome', 'Ouça o trecho e diga qual é', 'desconhecidas') : '') + (discoAberto ? p(1, 'Disco para confirmar', 'Parece ser “Third Rail Sermon”', 'confirmar') : '') + (aRever().length ? p(aRever().length, aRever().length > 1 ? 'Traduções incompletas' : 'Tradução incompleta', 'A API não conseguiu terminar', 'traducao') : '') + (quantas('rascunho') || pendSem() || aRever().length ? '' : nada('Nada por enquanto.', 'Está tudo resolvido.')) +
+    '</div></section><section><h2>Tocou hoje</h2><div class="linhas">' + HIST[0][1].slice(0, 4).map(linhaToque).join('') + '</div><a class="maisum" href="#/historico">Ver todo o histórico</a></section></div>' + saudeResumo();
+}
+function abas(a) { return '<div class="abas"><a href="#/discos"' + (a === 'd' ? ' class="aqui" aria-current="page"' : '') + '>Discos</a><a href="#/historico"' + (a === 'h' ? ' class="aqui" aria-current="page"' : '') + '>Histórico</a></div>'; }
+function cartoes() {
+  var l = DISCOS.map(function (d, i) { return [d, i]; }).filter(function (x) {
+    var d = x[0], alvo = (d.nome + ' ' + d.banda + ' ' + faixas(d).map(function (f) { return f[0]; }).join(' ')).toLowerCase();
+    return alvo.indexOf(busca.toLowerCase()) >= 0 && (filtro === 'todos' || pendencias(d));
+  });
+  if (!l.length) return nada('Nenhum disco encontrado.', busca ? 'Nada com “' + h(busca) + '” no nome do disco, da banda ou da música.' : 'Nenhum disco com pendência.');
+  return l.map(function (x) {
+    var d = x[0], p = pendencias(d);
+    return '<a class="disco" href="#/disco/' + x[1] + '"><span class="capa">' + capa(d.m) + '</span><b>' + h(d.nome) + '</b><span class="fraco">' + h(d.banda) + '</span>' + (p ? '<span class="aviso">' + p + '</span>' : '') + '</a>';
+  }).join('');
+}
+function discos() {
+  if (vazio) return '<div class="topo">' + abas('d') + '</div>' + nada('Sua coleção começa vazia.', 'Cada disco que tocar perto do celular entra aqui sozinho, com capa e faixas. Não é preciso cadastrar nada.');
+  var n = DISCOS.reduce(function (s, d) { return s + faixas(d).length; }, 0);
+  return '<div class="topo">' + abas('d') + '<span class="fraco">' + DISCOS.length + ' discos, ' + n + ' músicas</span></div><div class="filtros"><input class="busca" type="search" placeholder="Buscar disco, banda ou música" aria-label="Buscar disco, banda ou música" value="' + h(busca) + '">' +
+    '<button class="escolha' + (filtro === 'todos' ? ' on' : '') + '" data-filtro="todos">Todos</button><button class="escolha' + (filtro !== 'todos' ? ' on' : '') + '" data-filtro="pend">Com pendência</button></div><div id="grade">' + cartoes() + '</div>';
+}
+function disco(i) {
+  var d = DISCOS[i]; if (!d || vazio) return discos();
+  var n = 0, p = pendencias(d);
+  function lin(f) {
+    n++; var l = LETRA[f[2]], t = TRAD[f[3]], o = somOuvido(f[4]);
+    var cel = [l, t, o].filter(function (x) { return x[1]; }).map(function (x) { return x[0]; }).join(', ');
+    function e(x) { return '<span class="est ' + x[1] + '">' + x[0] + '</span>'; }
+    return '<a class="faixa" href="#/musica/' + i + '/' + (n - 1) + '"><span class="num fraco">' + n + '</span><span class="corta"><span class="t corta">' + h(f[0]) + '</span>' + (cel ? '<span class="so-cel aviso">' + cel + '</span>' : '') + '</span><span class="num fraco">' + f[1] + '</span>' + e(l) + e(t) + e(o) + '</a>';
+  }
+  return '<a class="volta" href="#/discos">‹ Todos os discos</a><div id="ficha"><span class="capa">' + capa(d.m) + '</span><div><h1>' + h(d.nome) + '</h1><div class="banda">' + h(d.banda) + '</div><div class="dados">' + d.ano + ', ' + faixas(d).length + ' faixas</div>' +
+    '<div class="acoes">' + (destravado ? '<button class="botao">Corrigir nome e ano</button><button class="botao">Trocar capa</button>' : '') + '</div></div></div>' +
+    '<div class="linhas"><div class="faixa cab"><span></span><span>Música</span><span>Duração</span><span>Letra</span><span>Tradução</span><span>Som guardado</span></div><div class="lado">Lado A</div>' + d.a.map(lin).join('') + '<div class="lado">Lado B</div>' + d.b.map(lin).join('') + '</div>';
+}
+function tempo(t) { return Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2); }
+function musica(i, k) {
+  var d = DISCOS[i], f = d && faixas(d)[k]; if (!f || vazio) return discos();
+  var sit = f[2], pt = f[3] === 'pt', nA = d.a.length, tot = faixas(d).length, cur = CURIOS[i + '/' + k] || [];
+  var v = versosDe(i, k), comTempo = sit === 'ok' || sit === 'rascunho';
+  var aviso = { rascunho: 'Rascunho: a letra foi tirada do som e pode ter erros. ' + (pt ? '' : 'A tradução espera a sua aprovação.'), semtempo: 'Esta letra não tem o tempo dos versos. Na TV, ela aparece parada.' }[sit] || (f[3] === 'rev' ? 'A tradução automática falhou em parte da letra.' : f[3] === 'fila' ? (v.some(function (x) { return x.tr; }) ? 'Os versos que mudaram estão na fila da tradução.' : 'A tradução está na fila e chega sozinha.') : '');
+  var letra = v.length ? (aviso ? '<p class="recado' + (sit === 'rascunho' ? ' aviso' : '') + '">' + aviso + '</p>' : '') + '<ol class="letra' + (comTempo ? '' : ' semhora') + '">' + v.map(function (x) {
+    return '<li>' + (comTempo ? '<span class="num fraco">' + tempo(x.t) + '</span>' : '') + '<div><p' + (pt ? '' : ' lang="en"') + '>' + h(x.o) + '</p>' + (x.tr ? '<p class="tr">' + h(x.tr) + '</p>' : '') + '</div></li>';
+  }).join('') + '</ol>' : (sit === 'inst' ? nada('Música instrumental.', 'Na TV, aparecem a capa e as curiosidades.') : nada('Nenhuma letra encontrada.', 'Pode ser instrumental, ou uma letra que ninguém publicou. Na TV, aparece só a capa.'));
+  function ir(m, t, forte) { return '<a class="botao' + (forte ? ' forte' : '') + '" href="#/musica/' + i + '/' + k + '/' + m + '">' + t + '</a>'; }
+  var bLetra = '<div class="acoes">' + (!destravado ? '<button class="botao" data-ac="entra">Entrar para alterar</button>' :
+    !v.length ? ir('trocar', 'Colar letra', sit === 'sem') + (sit === 'sem' ? '<button class="botao" data-ac="inst" data-n="' + i + '/' + k + '">É instrumental</button>' : '') :
+    (sit === 'rascunho' ? ir('revisar', 'Revisar e aprovar', 1) : sit === 'semtempo' ? ir('tempo', 'Marcar o tempo', 1) + ir('revisar', 'Corrigir versos') : ir('revisar', 'Corrigir versos')) + ir('trocar', 'Trocar letra') + (comTempo ? ir('tempo', 'Ajustar tempo') : '') + (pt || sit === 'rascunho' ? '' : ir('traduzir', { ok: 'Corrigir tradução', rev: 'Completar tradução' }[f[3]] || 'Traduzir à mão', f[3] === 'rev'))) + '</div>';
+  var curio = cur.length ? '<div class="linhas">' + cur.map(function (c) {
+    return '<div class="fato"><p>' + h(c) + '</p><span class="fraco">Fonte: inventada para a prévia</span>' + (destravado ? '<div class="acoes"><button class="botao">Corrigir</button><button class="botao">Apagar</button></div>' : '') + '</div>';
+  }).join('') + '</div>' : nada('Nenhuma curiosidade ainda.', 'Só entra aqui o que tiver uma fonte conferida.');
+  function viz(n, rot) { return n < 0 || n >= tot ? '<span></span>' : '<a href="#/musica/' + i + '/' + n + '"><small class="fraco">' + rot + '</small><span class="corta">' + h(faixas(d)[n][0]) + '</span></a>'; }
+  return '<a class="volta" href="#/disco/' + i + '">‹ ' + h(d.nome) + '</a><div id="ficha" class="som"><span class="capa">' + capa(d.m) + '</span><div><h1>' + h(f[0]) + '</h1><div class="banda">' + h(d.banda) + '</div><div class="dados">Lado ' + (k < nA ? 'A' : 'B') + ', faixa ' + (k + 1) + ', ' + f[1] + '</div></div></div>' +
+    '<div class="colunas som"><section><h2>Letra</h2>' + bLetra + letra + '</section><section><h2>Curiosidades</h2>' + curio + '</section></div><nav class="vizinhas" aria-label="Outras músicas do disco">' + viz(k - 1, '‹ Anterior') + viz(k + 1, 'Próxima ›') + '</nav>';
+}
+function historico() {
+  if (vazio) return '<div class="topo">' + abas('h') + '</div>' + nada('Nada tocou ainda.', 'Aqui fica a lista de tudo o que tocar, com dia e hora.');
+  var dias = HIST.map(function (g) {
+    var l = g[1].filter(function (r) { return !soDesc || (r[1] === null && !r[6]); });
+    return l.length ? '<div class="dia">' + g[0] + '</div><div class="linhas">' + l.map(linhaToque).join('') + '</div>' : '';
+  }).join('') || nada('Nenhuma música sem nome.', 'Tudo o que tocou já foi reconhecido.');
+  return '<div class="topo">' + abas('h') + '</div><div class="filtros"><button class="escolha' + (soDesc ? '' : ' on') + '" data-desc="0">Tudo</button><button class="escolha' + (soDesc ? ' on' : '') + '" data-desc="1">Só sem nome</button></div>' + dias;
+}
+function mais() { return '<h1>Mais</h1><div class="linhas" style="margin-top:18px"><a class="pend" href="#/traducao"><span></span><span>Tradução<small>Lotes, fila e gasto da API</small></span><span class="seta">›</span></a><a class="pend" href="#/saude"><span></span><span>Saúde e backup<small>Serviços, temperatura e cópias</small></span><span class="seta">›</span></a></div><div class="trancaCel">' + tranca() + '</div>'; }
+function tranca() { return destravado ? 'Alterações liberadas<br><button>Travar de novo</button>' : 'Só leitura<br><button>Entrar para alterar</button>'; }
+
+/* ================= letras =================
+   Cada faixa guarda a sua letra em f.v = [{t: segundos ou null, o: original, tr: tradução ou null, d: 1 se o Whisper ficou em dúvida}] */
+function faixaDe(i, k) { return DISCOS[i] && faixas(DISCOS[i])[k]; }
+function versosDe(i, k) {
+  var f = faixaDe(i, k);
+  if (!f.v) f.v = (f[2] === 'sem' ? [] : i === 0 && k === 2 ? TIDELINE : f[2] === 'rascunho' ? (f[3] === 'pt' ? RASC_PT : RASC_EN) : f[3] === 'pt' ? EX_PT : EX_EN).map(function (x, n) {
+    return { t: f[2] === 'semtempo' ? null : x[0], o: x[1], tr: f[3] === 'ok' || (f[3] === 'rev' && n !== 3) ? x[2] || null : null, d: f[2] === 'rascunho' && x[3] };
+  });
+  return f.v;
+}
+function todas() { var l = []; DISCOS.forEach(function (d, i) { faixas(d).forEach(function (f, k) { l.push([i, k, f, d]); }); }); return l; }
+function quantas(s) { return todas().filter(function (x) { return x[2][2] === s; }).length; }
+function decimo(t) { var x = Math.round(t * 10); return Math.floor(x / 600) + ':' + ('0' + Math.floor(x % 600 / 10)).slice(-2) + ',' + x % 10; }
+function letras() {
+  var op = [['rascunho', 'Para aprovar'], ['semtempo', 'Sem tempo'], ['sem', 'Sem letra']];
+  if (vazio) return '<h1>Letras</h1>' + nada('Nenhuma letra esperando.', 'Quase todas chegam prontas. Aqui ficam só as que precisarem da sua ajuda.');
+  var diz = { rascunho: 'O computador escreveu estas letras de ouvido. Corrija o que estiver errado ou troque pela letra certa.', semtempo: 'O texto está certo, mas falta saber quando cada verso começa. Na TV, a letra aparece parada.', sem: 'Nenhuma letra foi encontrada. Cole uma, ou marque a música como instrumental.' };
+  var cheio = { rascunho: 'Nenhum rascunho para aprovar.', semtempo: 'Todas as letras têm o tempo dos versos.', sem: 'Nenhuma música sem letra.' };
+  var l = todas().filter(function (x) { return x[2][2] === filtroLetra; });
+  return '<div class="topo"><h1>Letras</h1></div><div class="filtros tres">' + op.map(function (o) { return '<button class="escolha' + (o[0] === filtroLetra ? ' on' : '') + '" data-fl="' + o[0] + '">' + o[1] + ' <span class="num">' + quantas(o[0]) + '</span></button>'; }).join('') + '</div>' +
+    (l.length ? '<p class="recado">' + diz[filtroLetra] + '</p><div class="linhas">' + l.map(function (x) {
+      return '<a class="toque curta" href="#/musica/' + x[0] + '/' + x[1] + '"><span class="capa">' + capa(x[3].m) + '</span><span class="corta"><span class="t corta">' + h(x[2][0]) + '</span><small class="corta">' + h(x[3].banda) + ', ' + h(x[3].nome) + '</small></span><span class="seta" aria-hidden="true">›</span></a>';
+    }).join('') + '</div>' : nada(cheio[filtroLetra], 'Quando aparecer uma, ela entra aqui.'));
+}
+function cabeca(i, k, titulo, texto) {
+  var f = faixaDe(i, k), d = DISCOS[i];
+  return '<a class="volta" href="#/musica/' + i + '/' + k + '">‹ ' + h(f[0]) + '</a><div class="cabEd"><span class="capa">' + capa(d.m) + '</span><div><h1>' + titulo + '</h1><span class="fraco">' + h(f[0]) + ', ' + h(d.banda) + '</span></div></div><p class="recado">' + texto + '</p>';
+}
+/* ed = o que está sendo alterado e ainda não foi salvo */
+function abre(i, k, modo) {
+  var id = i + '/' + k + '/' + modo; if (ed && ed.id === id) return;
+  var v = versosDe(i, k).map(function (x) { return { t: x.t, o: x.o, tr: x.tr, d: x.d, era: x.o }; });
+  ed = { id: id, i: i, k: k, modo: modo, v: v, txt: modo === 'trocar' && faixaDe(i, k)[2] !== 'rascunho' ? v.map(function (x) { return x.o; }).join('\n') : '', sel: 0, desl: 0, pos: v[0] && v[0].t !== null ? Math.max(0, v[0].t - 3) : 0, toca: false };
+}
+function revisar(i, k) {
+  abre(i, k, 'revisar'); var f = faixaDe(i, k), r = f[2] === 'rascunho', duv = ed.v.filter(function (x) { return x.d; }).length;
+  return cabeca(i, k, r ? 'Revisar rascunho' : 'Corrigir versos', r ? 'O computador escreveu esta letra de ouvido.' + (duv ? ' Os versos em âmbar são os que ele menos entendeu.' : '') : 'Só os versos que você mudar serão traduzidos de novo.') +
+    (r ? '<p class="recado">Muita coisa errada? <a class="lk" href="#/musica/' + i + '/' + k + '/trocar">Trocar pela letra certa</a></p>' : '') +
+    '<div class="edita">' + ed.v.map(function (x, n) { return '<div class="ev' + (x.d ? ' duv' : '') + '"><span class="num fraco">' + (x.t === null ? n + 1 : tempo(x.t)) + '</span><textarea rows="1" data-v="' + n + '" aria-label="Verso ' + (n + 1) + (x.d ? ', em dúvida' : '') + '">' + h(x.o) + '</textarea><button class="tira" data-ac="tira" data-n="' + n + '" aria-label="Tirar o verso ' + (n + 1) + '">Tirar</button></div>'; }).join('') + '</div>' +
+    '<div class="barra"><button class="botao forte" data-ac="salvaRev"' + (ed.v.length ? '' : ' disabled') + '>' + (r ? 'Aprovar letra' : 'Salvar') + '</button><button class="botao" data-ac="cancela">Cancelar</button></div>';
+}
+/* lê o texto colado: aceita letra simples ou com o tempo na frente, como [00:24.50] */
+function leTexto(txt) {
+  var comT = 0, v = [];
+  txt.split(/\r?\n/).forEach(function (l) {
+    var m = l.match(/^\s*\[(\d+):(\d+(?:[.,]\d+)?)\]\s*(.*)$/), o = (m ? m[3] : l).trim();
+    if (!o || /^\[.*\]$/.test(o)) return;                 /* linha vazia, [Refrão], [ar:...] */
+    if (m) comT++; v.push({ t: m ? +m[1] * 60 + +m[2].replace(',', '.') : null, o: o, tr: null });
+  });
+  var velhos = versosDe(ed.i, ed.k), como = !v.length ? 'vazio' : comT === v.length ? 'veio' : velhos.length === v.length && velhos[0].t !== null ? 'mantido' : 'falta';
+  v.forEach(function (x, n) {
+    if (como === 'mantido') x.t = velhos[n].t; if (como === 'falta') x.t = null;
+    var ig = velhos.filter(function (y) { return y.o === x.o && y.tr; })[0]; if (ig) x.tr = ig.tr;
+  });
+  if (como === 'veio') v.sort(function (a, b) { return a.t - b.t; });
+  return { v: v, como: como };
+}
+function leitura() {
+  var r = leTexto(ed.txt), n = r.v.length;
+  if (!n) return '<p class="fraco">Cole a letra para ver como ela fica.</p>';
+  var m = { veio: 'O tempo dos versos veio junto.', mantido: 'Mesmo número de versos de antes, então o tempo foi mantido. Vale conferir.', falta: 'Sem o tempo dos versos. Depois de salvar, você pode marcar com a música tocando.' }[r.como];
+  return '<p><strong>' + n + (n > 1 ? ' versos' : ' verso') + '</strong></p><p class="' + (r.como === 'falta' ? 'aviso' : 'fraco') + '">' + m + '</p><ol class="letra' + (r.como === 'falta' ? ' semhora' : '') + '">' + r.v.map(function (x) { return '<li>' + (x.t === null ? '' : '<span class="num fraco">' + tempo(x.t) + '</span>') + '<p>' + h(x.o) + '</p></li>'; }).join('') + '</ol>';
+}
+function trocar(i, k) {
+  abre(i, k, 'trocar'); var f = faixaDe(i, k), busca = 'https://www.google.com/search?q=' + encodeURIComponent('letra de ' + DISCOS[i].banda + ' ' + f[0]);
+  return cabeca(i, k, versosDe(i, k).length ? 'Trocar letra' : 'Colar letra', 'Ache a letra no Google, copie e cole aqui. A letra que você salvar nunca é trocada pelo automático.') +
+    '<a class="botao" href="' + h(busca) + '" target="_blank" rel="noopener noreferrer">Buscar no Google</a><div class="colunas som troca"><section><h2><label for="colar">Letra</label></h2><textarea id="colar" rows="14" spellcheck="false" placeholder="Um verso por linha">' + h(ed.txt) + '</textarea></section><section><h2>Como fica</h2><div id="leitura">' + leitura() + '</div></section></div>' +
+    '<div class="barra"><button class="botao forte" data-ac="salvaTroca">Salvar letra</button><button class="botao" data-ac="cancela">Cancelar</button></div>';
+}
+function foraDeOrdem(n) { var a = ed.v[n].t, b = n && ed.v[n - 1].t; return a !== null && n > 0 && b !== null && a <= b; }
+function ajustar(i, k) {
+  if (!versosDe(i, k).length) return musica(i, k);
+  abre(i, k, 'tempo'); var f = faixaDe(i, k), falta = f[2] === 'semtempo';
+  return cabeca(i, k, falta ? 'Marcar o tempo' : 'Ajustar tempo', falta ? 'Com a música tocando, aperte o botão no começo de cada verso.' : 'Se a letra aparece cedo ou tarde demais, mova tudo de uma vez. Se for um verso só, escolha e marque de novo.') +
+    '<div class="tocador"><div><div class="estado"></div><div class="relogio num"></div></div><button class="botao" data-ac="toca"></button></div>' +
+    (falta ? '' : '<div class="desloca"><h2>A letra toda</h2><div class="passos"><button class="botao" data-ac="move" data-n="-5" aria-label="Meio segundo mais cedo">−0,5 s</button><button class="botao" data-ac="move" data-n="-1" aria-label="Um décimo mais cedo">−0,1 s</button><output></output><button class="botao" data-ac="move" data-n="1" aria-label="Um décimo mais tarde">+0,1 s</button><button class="botao" data-ac="move" data-n="5" aria-label="Meio segundo mais tarde">+0,5 s</button></div></div>') +
+    '<h2>Verso por verso</h2><div class="linhas marca">' + ed.v.map(function (x, n) { return '<button class="mv" data-ac="sel" data-n="' + n + '"><span class="num"></span><span class="tx">' + h(x.o) + '</span><span class="fora aviso"></span></button>'; }).join('') + '</div>' +
+    '<div class="barra"><button class="botao forte grande" data-ac="marca"></button><button class="botao" data-ac="salvaTempo">Salvar</button><button class="botao" data-ac="cancela">Cancelar</button><span class="fraco dica"></span></div>';
+}
+/* atualiza a tela do tempo sem refazer a página, para o foco e a rolagem ficarem onde estão */
+function pintaTempo() {
+  if (!ed || ed.modo !== 'tempo' || !$('.tocador')) return;
+  var nome = faixaDe(ed.i, ed.k)[0], agora = -1, faltam = 0, ruim = 0;
+  ed.v.forEach(function (x, n) { if (x.t === null) faltam++; else if (x.t <= ed.pos) agora = n; if (foraDeOrdem(n)) ruim++; });
+  $('.tocador .estado').textContent = ed.toca ? 'Tocando agora' : 'Coloque “' + nome + '” para tocar';
+  $('.tocador').classList.toggle('on', ed.toca);
+  $('.relogio').textContent = decimo(ed.pos);
+  $('[data-ac=toca]').textContent = ed.toca ? 'Pausar' : 'Simular';
+  document.querySelectorAll('.mv').forEach(function (b, n) {
+    var x = ed.v[n]; b.classList.toggle('sel', n === ed.sel); b.classList.toggle('agora', ed.toca && n === agora); b.setAttribute('aria-pressed', n === ed.sel);
+    b.children[0].textContent = x.t === null ? '–:––' : decimo(x.t); b.children[2].textContent = foraDeOrdem(n) ? 'Antes do verso de cima' : '';
+  });
+  var o = $('.passos output'); if (o) o.textContent = ed.desl ? (Math.abs(ed.desl) / 10).toFixed(1).replace('.', ',') + ' s mais ' + (ed.desl < 0 ? 'cedo' : 'tarde') : 'Sem ajuste';
+  var fim = ed.sel >= ed.v.length;
+  $('[data-ac=marca]').textContent = fim ? 'Todos marcados' : 'Marcar verso ' + (ed.sel + 1); $('[data-ac=marca]').disabled = fim || !ed.toca;
+  $('[data-ac=salvaTempo]').disabled = !!(faltam || ruim);
+  $('.dica').textContent = ruim ? 'Acerte a ordem para salvar.' : faltam ? (faltam > 1 ? 'Faltam ' + faltam + ' versos.' : 'Falta 1 verso.') : '';
+}
+setInterval(function () {
+  if (!ed || !ed.toca) return;
+  if (!$('.tocador')) { ed.toca = false; return; }
+  ed.pos = (Date.now() - ed.ini) / 1000; pintaTempo();
+}, 100);
+function marcaVerso() {
+  if (!ed.toca || ed.sel >= ed.v.length) return;
+  ed.v[ed.sel].t = Math.round(ed.pos * 10) / 10; ed.sel++; pintaTempo();
+  var s = $('.mv.sel'); if (s) s.scrollIntoView({ block: 'nearest' });
+}
+function grava(v, sit, msg) {
+  var i = ed.i, k = ed.k, f = faixaDe(i, k); desfaz = { f: f, v: f.v, sit: f[2], tr: f[3] };
+  if (f[2] === 'sem' || f[2] === 'inst') f[3] = v.length && /[ãõçáéíóúâêô]|\b(que|meu|uma|não)\b/i.test(v.map(function (x) { return x.o; }).join(' ')) ? 'pt' : 'fila';
+  if (sit === 'inst') f[3] = 'pt';
+  f.v = v.map(function (x) { return { t: x.t, o: x.o, tr: x.tr }; }); f[2] = sit;
+  if (f[3] !== 'pt') f[3] = v.some(function (x) { return !x.tr; }) ? 'fila' : 'ok';
+  ed = null; avisa(msg + (f[3] === 'fila' && msg.indexOf('Tempo') < 0 ? ' A tradução entrou na fila.' : ''));
+  if (location.hash === '#/musica/' + i + '/' + k) desenha(true); else location.hash = '#/musica/' + i + '/' + k;
+}
+var someAviso;
+function avisa(t) {
+  clearTimeout(someAviso); $('#recado').innerHTML = '<span>' + t + '</span>' + (desfaz ? '<button data-ac="desfaz">Desfazer</button>' : ''); $('#recado').classList.add('on');
+  someAviso = setTimeout(function () { $('#recado').classList.remove('on'); }, 10000);
+}
+var ACOES = {
+  entra: function () { destravado = true; desenha(); },
+  tira: function (b) { ed.v.splice(+b.dataset.n, 1); desenha(); },
+  cancela: function () { var u = '#/musica/' + ed.i + '/' + ed.k; ed = null; location.hash = u; },
+  salvaRev: function () {
+    var r = faixaDe(ed.i, ed.k)[2] === 'rascunho', v = ed.v.filter(function (x) { return x.o.trim(); });
+    if (!v.length) return;
+    v.forEach(function (x) { x.o = x.o.trim(); if (x.o !== x.era) x.tr = null; });
+    grava(v, r ? 'ok' : faixaDe(ed.i, ed.k)[2], r ? 'Letra aprovada.' : 'Letra salva.');
+  },
+  salvaTroca: function () { var r = leTexto(ed.txt); if (!r.v.length) { $('#colar').focus(); return; } grava(r.v, r.como === 'falta' ? 'semtempo' : 'ok', 'Letra salva.'); },
+  inst: function (b) { var p = b.dataset.n.split('/'); ed = { i: +p[0], k: +p[1] }; grava([], 'inst', 'Marcada como instrumental.'); },
+  toca: function () { ed.toca = !ed.toca; ed.ini = Date.now() - ed.pos * 1000; pintaTempo(); },
+  move: function (b) { var n = +b.dataset.n; if (ed.v[0].t * 10 + n < 0) return; ed.desl += n; ed.v.forEach(function (x) { x.t = Math.round(x.t * 10 + n) / 10; }); pintaTempo(); },
+  sel: function (b) { ed.sel = +b.dataset.n; pintaTempo(); },
+  marca: marcaVerso,
+  salvaTempo: function () { grava(ed.v, faixaDe(ed.i, ed.k)[2] === 'rascunho' ? 'rascunho' : 'ok', 'Tempo salvo.'); },
+  desfaz: function () { if (!desfaz) return; if (desfaz.volta) { desfaz.volta(); desfaz = null; $('#recado').classList.remove('on'); desenha(); return; } desfaz.f.v = desfaz.v; desfaz.f[2] = desfaz.sit; desfaz.f[3] = desfaz.tr; desfaz = null; $('#recado').classList.remove('on'); desenha(); }
+};
+
+/* ================= sem nome =================
+   Cada música sem nome guarda 20 segundos de som para o dono ouvir. Na prévia, o som é inventado na hora. */
+var SEM = [
+  { r: HIST[0][1][3], dia: 'Hoje', dur: '3:31', notas: [220, 262, 330, 294, 262, 220, 196, 247], passo: .42, ouvi: 'mind the dark between the door and the', vizinha: ['Sermon', 'Pale Commuters'], palpite: [6, 2] },
+  { r: HIST[1][1][3], dia: 'Ontem', dur: '2:47', notas: [147, 147, 175, 196, 147, 220, 196, 175], passo: .24, ouvi: '', vizinha: ['Fio Desencapado', 'Rua Sem Saída'], palpite: null }
+];
+var discoAberto = true, achar = '', aMao = null, foto = '';
+/* resultados de mentira do MusicBrainz: música, banda, disco, ano */
+var FORA = [['Vidro Fumê', 'Rua Sem Saída', 'Compacto', 2001], ['Dial Tone', 'Harbor Static', 'Low Tide Radio', 2016], ['Meio-fio', 'Quarteto Asfalto', 'Meio-fio', 1999], ['Mind the Gap', 'Harbor Static', 'Low Tide Radio', 2016]];
+function semNome() { return SEM.filter(function (x) { return !x.ok; }); }
+function pendSem() { return semNome().length + (discoAberto ? 1 : 0); }
+function listaSem() {
+  var l = semNome();
+  if (vazio || !pendSem()) return '<h1>Sem nome</h1>' + nada('Nenhuma música sem nome.', 'Quando algo tocar e ninguém reconhecer, um trecho de 20 segundos fica guardado aqui para você ouvir.');
+  return '<div class="topo"><h1>Sem nome</h1></div><p class="recado">Cada música guarda um trecho de 20 segundos, apagado quando ela ganha nome.</p>' + (discoAberto ? '<h2>Disco para confirmar</h2><div class="linhas grupo"><a class="toque curta" href="#/confirmar"><span class="capa">' + capa('faixas') + '</span><span class="corta"><span class="t corta">Parece ser “Third Rail Sermon”</span><small class="corta">Pale Commuters, 2021</small></span><span class="seta" aria-hidden="true">›</span></a></div>' : '') +
+    (l.length ? '<h2>Músicas</h2><div class="linhas grupo">' + l.map(function (x) {
+      return '<a class="toque curta" href="#/sem/' + SEM.indexOf(x) + '"><span class="capa">' + vinil() + '</span><span class="corta"><span class="t corta">' + x.dia + ', às ' + x.r[0] + '</span><small class="corta">Tocou por ' + x.dur + ', depois de “' + h(x.vizinha[0]) + '”</small></span><span class="seta" aria-hidden="true">›</span></a>';
+    }).join('') + '</div>' : '');
+}
+function barras(x) {
+  for (var i = 0, s = ''; i < 80; i++) { var a = 9 + 15 * Math.abs(Math.sin(i * .9 + x.passo * 9) * Math.sin(i * .23 + 1)) + 6 * Math.abs(Math.sin(i * 2.7)); s += '<rect x="' + i * 5 + '" y="' + (32 - a).toFixed(1) + '" width="3" height="' + (a * 2).toFixed(1) + '" rx="1.5"/>'; }
+  return '<svg class="barras" viewBox="0 0 398 64" preserveAspectRatio="none" aria-hidden="true">' + s + '</svg>';
+}
+function umaSem(n) {
+  var x = SEM[n]; if (!x || x.ok || vazio) return listaSem();
+  var p = x.palpite && faixaDe(x.palpite[0], x.palpite[1]), dp = p && DISCOS[x.palpite[0]];
+  return '<a class="volta" href="#/desconhecidas">‹ Sem nome</a><div class="cabEd"><span class="capa">' + vinil() + '</span><div><h1>Que música é esta?</h1><span class="fraco">' + x.dia + ', às ' + x.r[0] + '. Tocou por ' + x.dur + '.</span></div></div>' +
+    '<div class="trecho"><button class="play" data-ac="ouve" data-n="' + n + '" aria-label="Ouvir o trecho"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="vai" d="M8 5v14l11-7z"/><path class="para" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button><div class="onda">' + barras(x) + '<input type="range" min="0" max="20" step="0.1" value="0" data-som="' + n + '" aria-label="Posição no trecho"></div><span class="num" id="onde">0:00 / 0:20</span></div>' +
+    '<div class="colunas som pistas"><section>' +
+    (p ? '<h2>Palpite</h2><div class="palpite"><span class="capa">' + capa(dp.m) + '</span><div><b>' + h(p[0]) + '</b><span>' + h(dp.banda) + ', ' + h(dp.nome) + '</span><p class="fraco">É a faixa que vem depois de “' + h(x.vizinha[0]) + '” no disco, e a duração quase bate: ' + p[1] + '.</p>' + (destravado ? '<div class="acoes"><button class="botao forte" data-ac="ehEsta" data-n="' + n + '" data-d="' + x.palpite.join('/') + '">É esta</button></div>' : '') + '</div></div>' : '') +
+    (destravado ? '<h2><label for="acha">' + (p ? 'Não é? Procure a certa' : 'Procure a música') + '</label></h2><input id="acha" class="busca larga" type="search" autocomplete="off" placeholder="Nome da música, banda ou disco" value="' + h(achar) + '"><div id="achados">' + achados(n) + '</div>' : '<div class="acoes"><button class="botao" data-ac="entra">Entrar para dar o nome</button></div>') +
+    '</section><section><h2>Pistas</h2><dl><dt>Tocou depois de</dt><dd>“' + h(x.vizinha[0]) + '”, ' + h(x.vizinha[1]) + '</dd><dt>O que deu para entender</dt><dd>' + (x.ouvi ? '<span lang="en">“… ' + h(x.ouvi) + ' …”</span><br><a class="lk" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q=' + h(encodeURIComponent('letra "' + x.ouvi + '"')) + '">Buscar esta frase no Google</a>' : 'Nenhuma palavra. Pode ser instrumental.') + '</dd></dl>' +
+    (destravado ? '<h2>Tem o disco na mão?</h2><p class="fraco">Uma foto do código de barras ou da capa pode dar nome ao disco inteiro.</p><label class="botao foto">Enviar foto<input type="file" accept="image/*"></label><p id="foto" class="fraco" role="status">' + h(foto) + '</p><h2 class="fimPistas">Não é música?</h2><p class="fraco">Conversa, TV ou barulho também podem cair aqui.</p><button class="botao" data-ac="naoMusica" data-n="' + n + '">Apagar este trecho</button>' : '') + '</section></div>';
+}
+function limpo(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function achados(n) {
+  if (aMao) return '<div class="amao"><label>Música<input class="busca larga" data-m="0" value="' + h(aMao[0]) + '"></label><label>Banda<input class="busca larga" data-m="1" value="' + h(aMao[1]) + '"></label><label>Disco, se souber<input class="busca larga" data-m="2" value="' + h(aMao[2]) + '"></label><p id="faltaMao" class="aviso" role="status"></p><div class="acoes"><button class="botao forte" data-ac="salvaMao" data-n="' + n + '">Salvar nome</button><button class="botao" data-ac="fechaMao">Cancelar</button></div></div>';
+  var t = limpo(achar.trim()); if (t.length < 2) return '';
+  var l = todas().map(function (x) { return [x[2][0], x[3].banda, x[3].nome, x[0] + '/' + x[1], x[3].m]; }).concat(FORA.map(function (x, i) { return [x[0], x[1], x[2] + ' (' + x[3] + ')', 'f' + i, null]; }))
+    .filter(function (x) { return limpo(x[0] + ' ' + x[1] + ' ' + x[2]).indexOf(t) >= 0; }).slice(0, 6);
+  return (l.length ? '<div class="linhas">' + l.map(function (x) {
+    return '<button class="toque curta" data-ac="ehEsta" data-n="' + n + '" data-d="' + x[3] + '"><span class="capa">' + (x[4] ? capa(x[4]) : vinil()) + '</span><span class="corta"><span class="t corta">' + h(x[0]) + '</span><small class="corta">' + h(x[1]) + ', ' + h(x[2]) + '</small></span><span class="como">' + (x[4] ? 'Na coleção' : 'MusicBrainz') + '</span></button>';
+  }).join('') + '</div>' : '<p class="fraco semAchar">Nada com esse nome.</p>') + '<button class="maisum" data-ac="abreMao">Não está na lista? Escrever o nome</button>';
+}
+function confirmar() {
+  if (!discoAberto || vazio) return listaSem();
+  var d = DISCOS[6], ouviu = { 0: ['2:58', 'Reconhecida'], 1: ['1:46', 'Reconhecida'] }; if (!SEM[0].ok) ouviu[2] = [SEM[0].dur, 'Sem nome'];
+  return '<a class="volta" href="#/desconhecidas">‹ Sem nome</a><div id="ficha"><span class="capa">' + capa(d.m) + '</span><div><h1>É este disco?</h1><div class="banda">' + h(d.nome) + '</div><div class="dados">' + h(d.banda) + ', ' + d.ano + '</div></div></div><p class="recado">Duas músicas dele foram reconhecidas em seguida.' + (SEM[0].ok ? '' : ' Se for este, a que ficou sem nome é “' + h(d.b[0][0]) + '”.') + '</p>' +
+    '<div class="linhas"><div class="faixa conf cab"><span></span><span>No disco</span><span>Duração</span><span>Ouvi por</span><span>Situação</span></div>' + faixas(d).map(function (f, n) { var o = ouviu[n]; return '<div class="faixa conf"><span class="num fraco">' + (n + 1) + '</span><span class="corta"><span class="t corta">' + h(f[0]) + '</span><span class="so-cel ' + (o && o[1] === 'Sem nome' ? 'aviso' : 'fraco') + '">' + (o ? o[1] + ', ouvi ' + o[0] : 'Ainda não tocou') + '</span></span><span class="num fraco">' + f[1] + '</span><span class="num est">' + (o ? o[0] : '') + '</span><span class="est' + (o && o[1] === 'Sem nome' ? ' aviso' : '') + '">' + (o ? o[1] : 'Ainda não tocou') + '</span></div>'; }).join('') + '</div>' +
+    '<div class="acoes solta">' + (destravado ? '<button class="botao forte" data-ac="simDisco">É este disco</button><button class="botao" data-ac="naoDisco">Não é este</button>' : '<button class="botao" data-ac="entra">Entrar para confirmar</button>') + '</div>';
+}
+/* ---- som inventado: notas simples com chiado de vinil ---- */
+var som = null;
+function paraSom() { if (som) { som.ctx.close(); clearInterval(som.rel); som = null; } pintaSom(null); }
+function tocaSom(n, de) {
+  paraSom(); var x = SEM[n], C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+  var c = new C(), g = c.createGain(), t0 = c.currentTime + .05, t, k; g.gain.value = .16; g.connect(c.destination);
+  for (t = 0, k = 0; t < 20; t += x.passo, k++) { if (t < de) continue; var o = c.createOscillator(), e = c.createGain(), q0 = t0 + t - de; o.type = 'triangle'; o.frequency.value = x.notas[k % x.notas.length] * (k % 16 > 11 ? 1.5 : 1); e.gain.setValueAtTime(0, q0); e.gain.linearRampToValueAtTime(.8, q0 + .02); e.gain.exponentialRampToValueAtTime(.001, q0 + x.passo * 1.6); o.connect(e); e.connect(g); o.start(q0); o.stop(q0 + x.passo * 1.7); }
+  var b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), da = b.getChannelData(0), z; for (z = 0; z < da.length; z++) da[z] = (Math.random() - .5) * .05 + (Math.random() > .9997 ? .7 : 0);
+  var s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(g); s.start();
+  som = { ctx: c, n: n, de: de, ini: Date.now(), rel: setInterval(function () { var p = som.de + (Date.now() - som.ini) / 1000; if (!$('.trecho') || p >= 20) { paraSom(); return; } pintaSom(p); }, 100) };
+  pintaSom(de);
+}
+function pintaSom(p) {
+  var t = $('.trecho'); if (!t) return; var on = p !== null, r = t.querySelector('input'); if (on) r.value = p; else if (+r.value >= 19.8) r.value = 0;
+  t.classList.toggle('on', on); t.querySelector('.play').setAttribute('aria-label', on ? 'Pausar o trecho' : 'Ouvir o trecho');
+  var v = +r.value; t.querySelectorAll('rect').forEach(function (b, i) { b.classList.toggle('foi', i / 80 * 20 < v); }); $('#onde').textContent = tempo(v) + ' / 0:20';
+}
+/* ---- dar nome ---- */
+function guardaSem() { var c = SEM.map(function (x) { return [x.ok, x.palpite, x.r.slice()]; }), o = discoAberto, p = DISCOS.map(function (d) { return faixas(d).map(function (f) { return f[4]; }); });
+  desfaz = { volta: function () { SEM.forEach(function (x, i) { x.ok = c[i][0]; x.palpite = c[i][1]; x.r.length = 0; c[i][2].forEach(function (y) { x.r.push(y); }); }); discoAberto = o; DISCOS.forEach(function (d, i) { faixas(d).forEach(function (f, k) { f[4] = p[i][k]; }); }); } }; }
+function nomeia(x, i, k, solto) {
+  x.ok = true; x.r[4] = 'Você deu o nome';
+  if (solto) { x.r[6] = solto; return solto[0]; }
+  var nA = DISCOS[i].a.length; x.r[1] = i; x.r[2] = k < nA ? 'a' : 'b'; x.r[3] = k < nA ? k : k - nA; faixaDe(i, k)[4] = 100; return faixaDe(i, k)[0];
+}
+function saiSem(msg) { paraSom(); achar = ''; aMao = null; foto = ''; avisa(msg); if (location.hash === '#/desconhecidas') desenha(true); else location.hash = '#/desconhecidas'; }
+ACOES.ouve = function (b) { if (som) paraSom(); else tocaSom(+b.dataset.n, +$('.trecho input').value); };
+ACOES.ehEsta = function (b) { var x = SEM[+b.dataset.n], d = b.dataset.d, m; guardaSem(); if (d[0] === 'f') { m = FORA[+d.slice(1)]; m = nomeia(x, 0, 0, m); } else { d = d.split('/'); m = nomeia(x, +d[0], +d[1]); } saiSem('“' + h(m) + '” salva. Da próxima vez, ela aparece sozinha.'); };
+ACOES.abreMao = function () { aMao = [achar, '', '']; desenha(); $('[data-m="0"]').focus(); };
+ACOES.fechaMao = function () { aMao = null; desenha(); $('#acha').focus(); };
+ACOES.salvaMao = function (b) { if (!aMao[0].trim() || !aMao[1].trim()) { $('#faltaMao').textContent = 'Escreva a música e a banda.'; return; } guardaSem(); var m = nomeia(SEM[+b.dataset.n], 0, 0, aMao.map(function (x) { return x.trim(); })); saiSem('“' + h(m) + '” salva. Da próxima vez, ela aparece sozinha.'); };
+ACOES.naoMusica = function (b) { guardaSem(); var x = SEM[+b.dataset.n]; x.ok = true; x.r[4] = 'Não era música'; x.r[6] = ['Não era música', '']; saiSem('Trecho apagado.'); };
+ACOES.simDisco = function () { guardaSem(); var era = !SEM[0].ok; if (era) nomeia(SEM[0], 6, 2); discoAberto = false; saiSem('Disco confirmado.' + (era ? ' “Mind the Dark” ganhou nome.' : '')); };
+ACOES.naoDisco = function () { guardaSem(); discoAberto = false; SEM[0].palpite = null; saiSem('Certo, não é este disco.'); };
+
+/* ================= tradução =================
+   Código de cada verso: M<música>V<verso>-<marca do original>, por exemplo M5V01-7F3A. */
+var API = { liga: true, gasto: 1.84, limite: 10, muda: false }, volta = '', relato = '';
+function naFila() { return todas().filter(function (x) { return x[2][3] === 'fila'; }); }
+function aRever() { return todas().filter(function (x) { return x[2][3] === 'rev'; }); }
+function faltaTr(x) { return versosDe(x[0], x[1]).filter(function (v) { return !v.tr; }).length; }
+function plural(n, um, mais) { return n + ' ' + (n === 1 ? um : mais); }
+function reais(n) { return 'R$ ' + n.toFixed(2).replace('.', ',').replace(/(\d)(?=\d{3},)/, '$1.'); }
+function estourou() { return API.gasto >= API.limite; }
+/* 4 letras tiradas do verso original: se a letra mudar depois da exportação, o código antigo deixa de valer */
+function marca4(t) { for (var i = 0, a = 5381; i < t.length; i++) a = (a * 33 ^ t.charCodeAt(i)) >>> 0; return ('000' + (a & 65535).toString(16).toUpperCase()).slice(-4); }
+function codigos() {
+  var l = []; todas().forEach(function (x, m) { if (x[2][3] !== 'fila' && x[2][3] !== 'rev') return; versosDe(x[0], x[1]).forEach(function (v, n) { if (!v.tr) l.push({ b: 'M' + (m + 1) + 'V' + ('0' + (n + 1)).slice(-2), c: 'M' + (m + 1) + 'V' + ('0' + (n + 1)).slice(-2) + '-' + marca4(v.o), v: v, n: n, x: x }); }); }); return l;
+}
+/* o arquivo é um pedido completo: regras, modelo da resposta e versos. Formato descrito no STYLE.md, seção 9 */
+var LOTE = '2026-12-26-01';
+function lote() {
+  var cs = codigos(), mus = cs.map(function (y) { return y.x; }).filter(function (x, i, l) { return !i || l[i - 1] !== x; });
+  mus = mus.filter(function (x, i) { return mus.findIndex(function (z) { return z[2] === x[2]; }) === i; });
+  return ['# Pedido de tradução de letras', '', 'Você vai traduzir letras de música para o português do Brasil. A tradução aparece embaixo de cada verso, numa tela de karaokê.', '',
+    '## Como traduzir', '', '- Leia a música inteira antes de começar e mantenha o sentido e o tom dela.', '- Traduza o sentido, não palavra por palavra. Use português falado no Brasil.', '- Seja curto: a tradução deve ter mais ou menos o tamanho do verso.', '- Mantenha gírias e palavrões no mesmo peso. Não suavize.', '- Verso repetido recebe sempre a mesma tradução.', '- Nomes próprios e sons como "oh oh" ficam como estão.', '- Uma tradução por verso. Não junte, não separe, não pule e não mude a ordem.', '- Os versos marcados como "contexto" já estão traduzidos. Use só para entender a música e não os devolva.', '',
+    '## Como responder', '', 'Devolva **um arquivo Markdown** chamado `traducao-' + LOTE + '.md`. Se não puder criar arquivo, responda com o mesmo conteúdo em texto.', '', 'O arquivo tem só isto, sem comentários antes ou depois:', '', '```', '---', 'formato: meddle-groove-traducao', 'versao: 1', 'lote: ' + LOTE, '---', '', '## Nome da música', 'CÓDIGO | tradução do verso', 'CÓDIGO | tradução do verso', '```', '',
+    'Copie cada código exatamente como está, inclusive a parte depois do traço. São **' + plural(cs.length, 'verso', 'versos') + '** em ' + plural(mus.length, 'música', 'músicas') + ': confira se devolveu todos.', '', '## Versos para traduzir', ''].concat(mus.map(function (x) {
+      var meus = cs.filter(function (y) { return y.x[2] === x[2]; });
+      return '### ' + x[2][0] + ', ' + x[3].banda + '\n\n' + versosDe(x[0], x[1]).map(function (v, n) { var y = meus.filter(function (z) { return z.n === n; })[0]; return y ? y.c + ' | ' + v.o : 'contexto | ' + v.o + ' = ' + v.tr; }).join('\n') + '\n';
+    })).join('\n');
+}
+function confere() {
+  var esp = codigos(), acha = {}, sobra = 0, mudou = 0; esp.forEach(function (y) { acha[y.b] = y; y.novo = ''; });
+  volta.split(/\r?\n/).forEach(function (l) {
+    var m = l.match(/^[\s|>*`\-]*(M\d+V\d+)-([0-9A-F]{4})[*`]*\s*[|:]?\s*(.*)$/i); if (!m) return;
+    var y = acha[m[1].toUpperCase()], t = m[3].replace(/[\s|]+$/, ''); if (!y) { sobra++; return; }
+    if (y.c !== m[1].toUpperCase() + '-' + m[2].toUpperCase()) { mudou++; return; } if (t) y.novo = t;
+  });
+  return { tem: esp.filter(function (y) { return y.novo; }), falta: esp.filter(function (y) { return !y.novo; }), sobra: sobra, mudou: mudou };
+}
+/* o que não entrou, para a tela contar depois do envio ou antes de salvar o texto colado */
+function sobrou(r) {
+  return (r.falta.length ? '<p class="aviso">' + (r.falta.length > 1 ? 'Faltaram ' : 'Faltou ') + plural(r.falta.length, 'verso', 'versos') + ', e ' + (r.falta.length > 1 ? 'eles continuam' : 'ele continua') + ' na fila:</p><ul class="faltou">' + r.falta.slice(0, 5).map(function (y) { return '<li><span class="num">' + y.b + '</span> ' + h(y.v.o) + '</li>'; }).join('') + (r.falta.length > 5 ? '<li class="fraco">e mais ' + (r.falta.length - 5) + '</li>' : '') + '</ul>' : '<p class="fraco">Todos os versos voltaram.</p>') +
+    (r.mudou ? '<p class="aviso">' + plural(r.mudou, 'verso recusado', 'versos recusados') + ': a letra mudou depois que você baixou o pedido.</p>' : '') + (r.sobra ? '<p class="fraco">' + plural(r.sobra, 'linha ignorada', 'linhas ignoradas') + ': o código não é deste lote.</p>' : '');
+}
+var SEM_CODIGO = '<p class="aviso">Nada foi salvo: nenhum código deste lote apareceu. Confira se é a resposta da IA, e não o pedido.</p>';
+function ehPedido() { return /^# Pedido de tradução de letras/m.test(volta); }
+function conferencia() {
+  if (!volta.trim()) return '';
+  var r = confere(); if (ehPedido() || !r.tem.length) return SEM_CODIGO + (ehPedido() || !r.mudou ? '' : sobrou(r));
+  return '<p><strong>' + plural(r.tem.length, 'verso pronto', 'versos prontos') + '</strong> para salvar.</p>' + sobrou(r) + '<button class="botao forte" data-ac="importa">Salvar ' + plural(r.tem.length, 'verso', 'versos') + '</button>';
+}
+/* arquivo enviado: salva sozinho o que veio certo e conta o que faltou. Texto colado continua pedindo o botão */
+function recebe(nome, t) {
+  volta = t; var r = confere(), ok = r.tem.length && !ehPedido();
+  relato = '<h2>' + h(nome) + '</h2>' + (ok ? '<p><strong>' + plural(r.tem.length, 'verso salvo', 'versos salvos') + '.</strong></p>' + sobrou(r) : SEM_CODIGO + (ehPedido() || !r.mudou ? '' : sobrou(r)));
+  if (ok) ACOES.importa(); else { volta = ''; desenha(); }
+}
+function traducao() {
+  var f = vazio ? [] : naFila(), rv = vazio ? [] : aRever(), g = vazio ? 0 : API.gasto, cheio = !vazio && estourou(), n = vazio ? 0 : codigos().length;
+  function lin(x, diz, cls) { return '<a class="toque curta" href="#/musica/' + x[0] + '/' + x[1] + '"><span class="capa">' + capa(x[3].m) + '</span><span class="corta"><span class="t corta">' + h(x[2][0]) + '</span><small class="corta' + (cls ? ' aviso' : '') + '">' + diz + '</small></span><span class="seta" aria-hidden="true">›</span></a>'; }
+  return '<div class="topo"><h1>Tradução</h1></div><section class="gasto"><div class="valor"><span class="fraco">Gasto da API em dezembro</span><div><b>' + reais(g) + '</b> de ' + reais(API.limite) + '</div><div class="medida" role="img" aria-label="' + Math.round(Math.min(1, g / API.limite) * 100) + '% do limite"><i' + (cheio ? ' class="cheio"' : '') + ' style="width:' + Math.min(100, g / API.limite * 100) + '%"></i></div>' +
+    '<p class="' + (cheio || !API.liga ? 'aviso' : 'fraco') + '">' + (cheio ? 'Limite atingido. As músicas esperam na fila até o mês virar, ou saem por arquivo.' : !API.liga ? 'Tradução automática pausada. As músicas esperam na fila.' : 'Ao chegar no limite, a tradução automática para sozinha.') + '</p></div>' +
+    (destravado ? '<div class="acoes">' + (API.muda ? '<label class="limite">Limite por mês, em reais<input class="busca" id="limite" inputmode="decimal" value="' + API.limite.toFixed(2).replace('.', ',') + '"></label><button class="botao forte" data-ac="salvaLim">Salvar limite</button><p id="erroLim" class="aviso" role="status"></p>' : '<button class="botao" data-ac="mudaLim">Mudar limite</button><button class="botao" data-ac="pausaApi">' + (API.liga ? 'Pausar' : 'Voltar a traduzir') + '</button>') + '</div>' : '') + '</section>' +
+    '<div class="colunas som"><section>' + (rv.length ? '<h2>Precisa de você</h2><div class="linhas grupo">' + rv.map(function (x) { return lin(x, 'Ficou sem tradução em ' + plural(faltaTr(x), 'verso', 'versos'), 1); }).join('') + '</div>' : '') +
+    '<h2>Na fila</h2>' + (f.length ? '<div class="linhas grupo">' + f.map(function (x, i) { return lin(x, (i || !API.liga || cheio ? plural(faltaTr(x), 'verso', 'versos') : 'Traduzindo agora, ' + plural(faltaTr(x), 'verso', 'versos'))); }).join('') + '</div>' : nada('Fila vazia.', 'Música nova em outra língua entra aqui sozinha. Em português, não precisa.')) + '</section>' +
+    '<section>' + (relato && !vazio ? '<div class="relato" role="status">' + relato + '</div>' : '') + '<h2>Traduzir por arquivo</h2>' + (n ? '<p class="fraco">Para muitas músicas de uma vez, ou quando a API parar. São ' + plural(n, 'verso', 'versos') + ' sem tradução.</p><ol class="passo"><li><strong>Leve o pedido para a IA</strong><p class="fraco">Ele já explica como traduzir e como devolver.</p><div class="acoes"><button class="botao" data-ac="baixa">Baixar pedido (.md)</button><button class="botao" data-ac="copia">Copiar pedido</button></div><p id="saida" class="fraco" role="status"></p></li><li><strong>Envie o arquivo que ela devolver</strong>' +
+    (destravado ? '<p class="fraco">Os versos entram sozinhos, cada um no seu lugar.</p><label class="botao forte foto">Enviar arquivo<input id="arq" type="file" accept=".md,.txt,text/markdown,text/plain"></label><label class="cola">Ou cole a resposta<textarea id="volta" rows="3" spellcheck="false">' + h(volta) + '</textarea></label><div id="confere">' + conferencia() + '</div>' : '<div class="acoes"><button class="botao" data-ac="entra">Entrar para importar</button></div>') + '</li></ol>' : nada('Nada para exportar.', 'Quando houver versos sem tradução, eles saem por aqui.')) + '</section></div>';
+}
+function traduzir(i, k) {
+  abre(i, k, 'traduzir'); return cabeca(i, k, 'Tradução', 'O que você escrever aqui nunca é trocado pelo automático.') +
+    '<div class="edita">' + ed.v.map(function (x, n) { return '<div class="ev et' + (x.tr ? '' : ' duv') + '"><span class="num fraco">' + (x.t === null ? n + 1 : tempo(x.t)) + '</span><div><p>' + h(x.o) + '</p><textarea rows="1" data-t="' + n + '" aria-label="Tradução do verso ' + (n + 1) + '" placeholder="Falta traduzir">' + h(x.tr || '') + '</textarea></div></div>'; }).join('') + '</div><div class="barra"><button class="botao forte" data-ac="salvaTr">Salvar tradução</button><button class="botao" data-ac="cancela">Cancelar</button></div>';
+}
+ACOES.salvaTr = function () { var i = ed.i, k = ed.k, f = faixaDe(i, k), n; ed.v.forEach(function (x) { x.tr = (x.tr || '').trim() || null; }); n = ed.v.filter(function (x) { return !x.tr; }).length;
+  desfaz = { f: f, v: f.v, sit: f[2], tr: f[3] }; f.v = ed.v.map(function (x) { return { t: x.t, o: x.o, tr: x.tr }; }); f[3] = n ? (f[3] === 'rev' ? 'rev' : 'fila') : 'ok'; ed = null; avisa('Tradução salva.' + (n ? ' Ainda ' + (n > 1 ? 'faltam ' : 'falta ') + plural(n, 'verso', 'versos') + '.' : '')); location.hash = '#/musica/' + i + '/' + k; };
+ACOES.importa = function () { var r = confere(), velho = [], x; r.tem.forEach(function (y) { var f = y.x[2]; if (!velho.some(function (z) { return z.f === f; })) { velho.push({ f: f, v: f.v, tr: f[3] }); f.v = f.v.map(function (v) { return { t: v.t, o: v.o, tr: v.tr }; }); } f.v[y.n].tr = y.novo; });
+  velho.forEach(function (z) { if (z.f.v.every(function (v) { return v.tr; })) z.f[3] = 'ok'; }); volta = '';
+  desfaz = { volta: function () { velho.forEach(function (z) { z.f.v = z.v; z.f[3] = z.tr; }); volta = ''; relato = ''; } }; avisa(plural(r.tem.length, 'verso salvo', 'versos salvos') + ' em ' + plural(velho.length, 'música', 'músicas') + '.'); desenha(); };
+ACOES.baixa = function () { var a = document.createElement('a'), u = URL.createObjectURL(new Blob([lote()], { type: 'text/markdown;charset=utf-8' })); a.href = u; a.download = 'pedido-' + LOTE + '.md'; a.click(); setTimeout(function () { URL.revokeObjectURL(u); }, 5000); $('#saida').textContent = 'Pedido pronto: pedido-' + LOTE + '.md'; };
+ACOES.copia = function () { var d = function (t) { if ($('#saida')) $('#saida').textContent = t; }; if (!navigator.clipboard) { d('Este navegador não deixou copiar. Baixe o arquivo.'); return; } navigator.clipboard.writeText(lote()).then(function () { d('Copiado. Cole na IA que preferir.'); }, function () { d('Este navegador não deixou copiar. Baixe o arquivo.'); }); };
+ACOES.mudaLim = function () { API.muda = true; desenha(); $('#limite').focus(); };
+ACOES.salvaLim = function () { var n = parseFloat($('#limite').value.replace(/\./g, function (p, i, s) { return s.indexOf(',') >= 0 ? '' : p; }).replace(',', '.')); if (!(n >= 0) || n > 9999) { $('#erroLim').textContent = 'Escreva um valor, como 10,00.'; return; } API.limite = n; API.muda = false; desenha(); };
+ACOES.pausaApi = function () { API.liga = !API.liga; desenha(); };
+
+/* ================= saúde e backup =================
+   Números inventados. Os limites de temperatura e memória saem do teste de carga (passo 6). */
+var mal = q.get('mal') === '1', testando = -1, copiando = false, restaura = -1;
+/* id, nome, para que serve, o que acontece sem ele. Os três primeiros reconhecem, na ordem em que são consultados */
+var SERV = [
+  { id: 'bib', n: 'Biblioteca', p: 'Reconhece os seus discos, sem internet', fixo: true, on: true },
+  { id: 'shz', n: 'Shazam', p: 'Reconhece músicas novas', sem: 'Músicas novas podem ficar sem nome por um tempo.', on: true },
+  { id: 'can', n: 'Busca pela letra cantada', p: 'Procura pelas palavras cantadas, usando o PC', sem: 'Os pedidos esperam o PC ligar.', on: true },
+  { id: 'lrc', n: 'LRCLIB', p: 'Letras com o tempo dos versos', sem: 'Letras novas chegam depois.', on: true },
+  { id: 'mbz', n: 'MusicBrainz', p: 'Nome do disco, faixas e capa', sem: 'Discos novos ficam sem capa por um tempo.', on: true },
+  { id: 'wik', n: 'Wikipedia', p: 'Curiosidades', sem: 'Curiosidades novas chegam depois.', on: true },
+  { id: 'api', n: 'API de tradução', p: 'Traduz as letras novas', sem: 'As músicas esperam na fila da tradução.', on: true }
+];
+var COPIAS = [['Hoje, às 04:00', '412 MB', 1], ['Ontem, às 04:00', '409 MB', 1], ['24 de dezembro, às 04:00', '409 MB', 1], ['23 de dezembro, às 04:00', '405 MB', 1]];
+function estServ(s) {
+  if (s.id === 'api') { if (!API.liga) return ['pausa', 'Pausada por você']; if (!vazio && estourou()) return ['pausa', 'Limite do mês atingido']; }
+  if (!s.on) return ['fora', 'Desligado']; if (vazio) return ['ok', 'Funcionando'];
+  if (s.id === 'shz') return ['pausa', 'Em pausa, tenta de novo sozinho'];
+  if (mal && s.id === 'can') return ['pausa', 'Esperando o PC ligar']; if (mal && s.id === 'lrc') return ['ruim', 'Não responde desde 18:10'];
+  return ['ok', 'Funcionando'];
+}
+function problemas() { return vazio ? (COPIAS.nova ? 0 : 1) : mal ? 3 : 0; }
+function saudeResumo() {
+  var sh = estServ(SERV.filter(function (s) { return s.id === 'shz'; })[0]);
+  function i(c, t) { return '<a href="#/saude" class="' + c + '">' + t + '</a>'; }
+  return '<div id="saude">' + i('', 'Celular ouvindo') + (sh[0] === 'ok' ? i('', 'Serviços funcionando') : i('meio', 'Shazam ' + sh[1].charAt(0).toLowerCase() + sh[1].slice(1))) + (mal && !vazio ? i('ruim', 'Caixa quente: 86 °C') : '') + (vazio && !COPIAS.nova ? i('ruim', 'Nenhum backup feito ainda') : mal ? i('ruim', 'Backup só na caixa há 3 dias') : i('', 'Backup feito hoje')) + '</div>';
+}
+function linhaServ(s, i) {
+  var e = i === testando ? ['teste', 'Testando…'] : testando >= 0 && i > testando ? ['teste', 'Na vez'] : estServ(s), rec = i < 3;
+  return '<div class="serv ' + e[0] + '">' + (rec ? '<span class="num ordem">' + (i + 1) + '</span>' : '<span></span>') + '<div class="nomeS"><b>' + s.n + '</b><small>' + (e[0] !== 'ok' && e[0] !== 'teste' && s.sem ? s.sem : s.p) + '</small></div><span class="est">' + e[1] + '</span>' +
+    (destravado ? '<span class="mexe">' + (rec && i > 0 ? '<button class="setinha" data-ac="ordem" data-n="' + s.id + '" aria-label="Trocar a ordem: ' + s.n + (i === 1 ? ' depois' : ' antes') + '">' + (i === 1 ? '↓' : '↑') + '</button>' : '') + (s.fixo ? '<span class="sempre">Sempre ligada</span>' : '<button class="chave" role="switch" aria-checked="' + (s.id === 'api' ? API.liga : s.on) + '" data-ac="liga" data-n="' + s.id + '" aria-label="' + s.n + '"><i></i></button>') + '</span>' : '') + '</div>';
+}
+function telaSaude() {
+  var q0 = mal && !vazio;
+  function med(nome, valor, parte, nota, c) { return '<div class="med ' + (c || '') + '"><span class="fraco">' + nome + '</span><b>' + valor + '</b><div class="medida"><i style="width:' + parte + '%"></i></div><small>' + nota + '</small></div>'; }
+  var temBk = !vazio || COPIAS.nova, lista = vazio ? COPIAS.slice(0, COPIAS.nova || 0) : COPIAS;
+  return '<div class="topo"><h1>Saúde e backup</h1><button class="botao" data-ac="testa"' + (testando >= 0 ? ' disabled' : '') + '>' + (testando >= 0 ? 'Testando…' : 'Testar serviços') + '</button></div>' +
+    '<section class="bloco"><h2>Aparelhos</h2><div class="apar"><div class="ap"><b>Celular</b><span class="luz">Ouvindo</span><small>Bateria em 82%</small></div><div class="ap"><b>Caixa</b><span class="luz' + (q0 ? ' ruim">Quente demais' : '">Ligada há 6 dias') + '</span><small>Guarda a biblioteca e serve as telas</small></div><div class="ap"><b>PC</b><span class="luz ' + (q0 ? 'fora">Desligado' : '">Ligado') + '</span><small>' + (q0 ? '2 rascunhos de letra esperando por ele' : 'Escreve os rascunhos de letra') + '</small></div></div>' +
+    '<div class="meds">' + (q0 ? med('Temperatura da caixa', '86 °C', 92, 'Afaste de outros aparelhos e deixe o ar passar.', 'ruim') : med('Temperatura da caixa', '71 °C', 64, 'Normal. A mais alta de hoje foi 74 °C.')) + med('Memória em uso', '1,1 GB', 58, 'Livre: 820 MB') + med('Cartão em uso', '4,9 GB', 16, 'Livre: 26 GB') + '</div></section>' +
+    '<section class="bloco"><h2>Quem reconhece a música</h2><p class="recado">Consultados nesta ordem, até um acertar.</p><div class="linhas">' + SERV.slice(0, 3).map(linhaServ).join('') + '</div><h2 class="segundo">Quem completa o resto</h2><div class="linhas">' + SERV.slice(3).map(function (s, i) { return linhaServ(s, i + 3); }).join('') + '</div></section>' +
+    '<section class="bloco"><div class="topo"><h2>Backup</h2>' + (destravado ? '<button class="botao' + (temBk && !q0 ? '' : ' forte') + '" data-ac="copiaTudo"' + (copiando ? ' disabled' : '') + '>' + (copiando ? 'Fazendo backup…' : 'Fazer backup agora') + '</button>' : '') + '</div>' +
+    (q0 ? '<p class="recado erro">Há 3 dias as cópias ficam só na caixa, porque o PC está desligado. Se o cartão dela estragar, o que mudou nesses dias se perde. Ligue o PC para a cópia seguir sozinha.</p>' : '<p class="recado">Automático, todo dia às 04:00. Leva a biblioteca, as letras, as traduções, as capas e o histórico, e guarda uma cópia na caixa e outra no PC.</p>') +
+    (lista.length ? '<div class="linhas">' + lista.map(function (c, i) {
+      return '<div class="copia"><span><b>' + c[0] + '</b><small>' + c[1] + ', ' + (c[2] && !(q0 && i < COPIAS.length - 1) ? 'na caixa e no PC' : 'só na caixa') + '</small></span>' + (destravado ? '<button class="botao" data-ac="pedeRest" data-n="' + i + '">Restaurar</button>' : '') + '</div>' + (restaura === i && destravado ? cartaoRest(c[0]) : '');
+    }).join('') + '</div>' : nada('Nenhum backup ainda.', 'O primeiro automático será às 04:00.')) +
+    (destravado ? '<div class="outra"><h2>Mudou de aparelho?</h2><p class="fraco">Envie um arquivo de backup guardado em outro lugar. A chave da API não vai no backup: ela precisa ser colocada de novo.</p><label class="botao foto">Enviar backup<input id="arqBk" type="file"></label>' + (restaura === 99 ? cartaoRest(nomeBk) : '') + '</div>' : '') + '</section>';
+}
+var nomeBk = '';
+function cartaoRest(nome) {
+  return '<div class="certeza" role="group" aria-label="Confirmar restauração"><p><strong>Voltar tudo para “' + h(nome) + '”?</strong></p><p>O que mudou depois dele sai da biblioteca: músicas novas, letras corrigidas e nomes que você deu. Antes, o sistema guarda um backup de agora, para você poder voltar.</p><div class="acoes"><button class="botao perigo" data-ac="fazRest">Restaurar</button><button class="botao" data-ac="naoRest">Cancelar</button></div></div>';
+}
+function noSaude() { return /^#\/saude/.test(location.hash); }
+ACOES.testa = function () {
+  testando = 0; desenha(); var t = setInterval(function () {
+    testando++; if (testando >= SERV.length) { clearInterval(t); testando = -1; desfaz = null; var n = SERV.filter(function (s) { return estServ(s)[0] === 'ok'; }).length; avisa(n === SERV.length ? 'Todos os serviços responderam.' : n + ' de ' + SERV.length + ' serviços funcionando.'); }
+    if (noSaude()) desenha();
+  }, 350);
+};
+ACOES.liga = function (b) { if (b.dataset.n === 'api') API.liga = !API.liga; else SERV.forEach(function (s) { if (s.id === b.dataset.n) s.on = !s.on; }); desenha(); };
+ACOES.ordem = function (b) { var x = SERV[1]; SERV[1] = SERV[2]; SERV[2] = x; desenha(); };
+ACOES.copiaTudo = function () {
+  copiando = true; desenha(); setTimeout(function () { var d = new Date(); copiando = false; COPIAS.unshift(['Hoje, às ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2), vazio ? '2 MB' : '412 MB', !(mal && !vazio), 1]); COPIAS.nova = (COPIAS.nova || 0) + 1; restaura = -1; desfaz = null; avisa(mal && !vazio ? 'Backup feito só na caixa, porque o PC está desligado.' : 'Backup feito na caixa e no PC.'); if (noSaude()) desenha(); }, 1400);
+};
+ACOES.pedeRest = function (b) { restaura = +b.dataset.n; desenha(); $('[data-ac=naoRest]').focus(); };
+ACOES.naoRest = function () { restaura = -1; desenha(); };
+ACOES.fazRest = function () { restaura = -1; desfaz = null; desenha(); avisa('Aqui o sistema voltaria para esse backup. Na prévia, nada mudou.'); };
+
+/* ================= menu e rotas ================= */
+var MENU = [
+  ['inicio', 'Início', '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', 0],
+  ['discos', 'Discos', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>', 0],
+  ['letras', 'Letras', '<path d="M4 6h16M4 11h11M4 16h14M4 21h7"/>', 0],
+  ['desconhecidas', 'Sem nome', '<path d="M8.5 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.200-1.500 2.300M12 18.500v.1"/><circle cx="12" cy="12" r="10"/>', 0],
+  ['traducao', 'Tradução', '<path d="M3 5h10M8 3v2c0 5-2 8-5 10M5 9c1 3 4 5 7 6M12 21l4.500-11L21 21M13.500 17.500h6"/>', 0, 'so-pc'],
+  ['saude', 'Saúde e backup', '<path d="M3 12h4l2.500-7 5 14L17 12h4"/>', 0, 'so-pc'],
+  ['mais', 'Mais', '<path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3"/>', 0, 'so-cel']
+];
+function desenha(foco) {
+  var at = document.activeElement, volta0 = !foco && at && at.dataset && at.dataset.ac ? '[data-ac="' + at.dataset.ac + '"]' + (at.dataset.n ? '[data-n="' + at.dataset.n + '"]' : '') : '';
+  if (som) paraSom();
+  var r = (location.hash || '#/inicio').slice(2).split('/'), a = r[0];
+  var T = { inicio: inicio, discos: discos, disco: function () { return disco(+r[1]); }, musica: function () { var m = { revisar: revisar, trocar: trocar, tempo: ajustar, traduzir: traduzir }[r[3]], f = faixaDe(+r[1], +r[2]); return (m && f && destravado && !vazio && (!/revisar|traduzir/.test(r[3]) || versosDe(+r[1], +r[2]).length) && (r[3] !== 'traduzir' || !/pt|espera/.test(f[3])) ? m : musica)(+r[1], +r[2]); }, historico: historico, mais: mais,
+    letras: letras, desconhecidas: listaSem, sem: function () { return umaSem(+r[1]); }, confirmar: confirmar, traducao: traducao, saude: telaSaude };
+  $('#tela').innerHTML = (T[a] || inicio)(); pintaTempo();
+  var onde = a === 'disco' || a === 'musica' || a === 'historico' ? 'discos' : a === 'sem' || a === 'confirmar' ? 'desconhecidas' : a, noCel = a === 'traducao' || a === 'saude';
+  $('#menu nav').innerHTML = MENU.map(function (m) {
+    var conta = m[0] === 'letras' ? quantas('rascunho') : m[0] === 'desconhecidas' ? pendSem() : m[0] === 'traducao' ? aRever().length : m[0] === 'saude' ? problemas() : m[0] === 'mais' ? (vazio ? 0 : aRever().length) + problemas() : m[3], aqui = m[0] === onde || (m[0] === 'mais' && noCel);
+    return '<a href="#/' + m[0] + '" class="' + (m[4] || '') + (aqui ? ' aqui' : '') + '"' + (aqui ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true">' + m[2] + '</svg>' + m[1] + (conta && (!vazio || m[0] === 'saude' || m[0] === 'mais') ? '<span class="conta num">' + conta + '</span>' : '') + '</a>';
+  }).join('');
+  $('#tranca').innerHTML = tranca();
+  $('#teste').innerHTML = 'Prévia: dados<br><button data-vazio="0"' + (vazio ? '' : ' class="on"') + '>Com discos</button><button data-vazio="1"' + (vazio ? ' class="on"' : '') + '>Primeiro dia</button><br><button data-mal="1"' + (mal ? ' class="on"' : '') + '>Com problemas</button>';
+  if (volta0 && $(volta0)) $(volta0).focus({ preventScroll: true });
+  if (foco) { window.scrollTo(0, 0); $('#tela').focus({ preventScroll: true }); }
+}
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.ac) { ACOES[b.dataset.ac](b); return; }
+  if (b.dataset.fl) filtroLetra = b.dataset.fl;
+  else if (b.dataset.filtro) filtro = b.dataset.filtro;
+  else if (b.dataset.desc) soDesc = b.dataset.desc === '1';
+  else if (b.dataset.mal) { mal = !mal; vazio = false; }
+  else if (b.dataset.vazio) vazio = b.dataset.vazio === '1';
+  else if (b.closest('#tranca, .trancaCel')) destravado = !destravado;
+  else return;
+  desenha();
+});
+document.addEventListener('input', function (e) {
+  if (e.target.id === 'acha') { achar = e.target.value; aMao = null; $('#achados').innerHTML = achados(+location.hash.split('/')[2]); }
+  else if (e.target.dataset.m) aMao[+e.target.dataset.m] = e.target.value;
+  else if (e.target.dataset.som) { if (som) tocaSom(+e.target.dataset.som, +e.target.value); else pintaSom(null); }
+  else if (e.target.dataset.t) ed.v[+e.target.dataset.t].tr = e.target.value.replace(/\s*\n\s*/g, ' ');
+  else if (e.target.id === 'volta') { volta = e.target.value; relato = ''; $('#confere').innerHTML = conferencia(); }
+  else if (e.target.id === 'arq') { var a = e.target.files[0]; if (a) a.text().then(function (t) { recebe(a.name, t); }); }
+  else if (e.target.id === 'arqBk') { if (e.target.files[0]) { nomeBk = e.target.files[0].name; restaura = 99; desenha(); $('[data-ac=naoRest]').focus(); } }
+  else if (e.target.type === 'file') { foto = e.target.files[0] ? 'Foto escolhida. Na prévia, ela não é lida nem sai deste aparelho.' : ''; $('#foto').textContent = foto; }
+  else if (e.target.id === 'colar') { ed.txt = e.target.value; $('#leitura').innerHTML = leitura(); }
+  else if (e.target.dataset.v) ed.v[+e.target.dataset.v].o = e.target.value.replace(/\s*\n\s*/g, ' ');
+  else if ($('#grade') && e.target.classList.contains('busca')) { busca = e.target.value; $('#grade').innerHTML = cartoes(); }
+});
+document.addEventListener('keydown', function (e) { if (e.key.toLowerCase() === 'd' && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) $('#teste').classList.toggle('aberto');
+  if (e.key === ' ' && $('.tocador') && ed.toca && !e.repeat && !/INPUT|TEXTAREA|BUTTON|^A$/.test(e.target.tagName)) { e.preventDefault(); marcaVerso(); }
+});
+window.addEventListener('hashchange', function () { if (!/^#\/sem\//.test(location.hash)) { achar = ''; } aMao = null; foto = ''; desenha(true); });
+if (matchMedia('(prefers-reduced-motion: reduce)').matches && q.get('anima') !== '1') document.body.classList.add('calmo');
+desenha();
+})();
+</script>
+</body>
+</html>

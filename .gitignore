@@ -1,0 +1,39 @@
+# O repositório é público. Na dúvida, não sobe.
+# Documentos internos: rede de casa, aparelhos e andamento
+CLAUDE.md
+PROJETO.md
+PASSOS.md
+.claude/
+# Coleção do dono
+catalogo/*
+!catalogo/LEIA.md
+!catalogo/*.py
+# Som, letras, capas, bancos e modelos
+testes/whisper_local/
+testes/gravacoes/
+dados/
+*.wav
+*.aac
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.raw
+*.lrc
+*.mdb
+*.db
+*.db-*
+*.sqlite*
+# Senhas e chaves
+.env*
+!.env.exemplo
+*.key
+*.pem
+# Gerados
+__pycache__/
+*.exe
+*.pdb
+.venv/
+venv/
+# Configuração deste aparelho (o exemplo sobe, a de verdade não)
+configuracao.toml
