@@ -16,6 +16,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 PROGRAMAS = {"servidor": ["-m", "servidor"], "ajudante": ["-X", "utf8", "-m", "servidor.ajudante"],
              "backups": ["-X", "utf8", "utilidades/copiar_backups.py"]}
 PORTA = 8798                 # só neste computador: garante um de cada vez, e é por ela que chega o pedido de parar
+PARAR = b"parar"
 ESPERA = (5, 15, 60)         # segundos antes de religar, a cada queda seguida
 FIRME = 300                  # ligado por este tempo: a próxima queda conta como a primeira
 MAXIMO = 5_000_000           # tamanho do registro antes de virar .antigo
@@ -66,12 +67,26 @@ def cuidar(nome, chamada, pasta, parar, espera=ESPERA):
         parar.wait(espera[min(quedas, len(espera)) - 1])
 
 
+def esperar_pedido(porta):
+    """Só volta com um pedido de parar de verdade: antivírus e páginas da internet também batem em portas."""
+    while True:
+        c, _ = porta.accept()
+        try:
+            c.settimeout(2)
+            if c.recv(len(PARAR)) == PARAR:
+                return c
+        except OSError:
+            pass
+        c.close()
+
+
 def main():
     nomes = sys.argv[1:]
     if nomes == ["parar"]:
         try:
             with socket.create_connection(("127.0.0.1", PORTA), 3) as c:
                 c.settimeout(60)
+                c.sendall(PARAR)
                 c.recv(1)        # só volta quando tudo parou
         except ConnectionResetError:
             pass
@@ -91,7 +106,7 @@ def main():
     fios = [threading.Thread(target=cuidar, args=(n, [str(python), *PROGRAMAS[n]], RAIZ / "dados" / "registro-pc", parar)) for n in nomes]
     for f in fios:
         f.start()
-    pedido, _ = porta.accept()
+    pedido = esperar_pedido(porta)
     parar.set()
     for f in fios:
         f.join()

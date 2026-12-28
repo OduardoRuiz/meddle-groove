@@ -28,6 +28,8 @@ def ler(caminho=None):
             for nome, valor in valores.items():
                 if nome not in config[secao]:
                     raise ValueError(f"{caminho.name}: não conheço '{nome}' em [{secao}]")
+                if type(valor) is int and type(config[secao][nome]) is float:
+                    valor = float(valor)          # -45 vale o mesmo que -45.0
                 if type(valor) is not type(config[secao][nome]):
                     raise ValueError(f"{caminho.name}: '{nome}' devia ser parecido com {config[secao][nome]!r}")
                 config[secao][nome] = valor

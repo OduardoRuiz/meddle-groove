@@ -513,7 +513,8 @@ function lugarOuvir() {
   /* o da TV cola no de ouvir, e o "não é essa" vem depois. Os textos abrem para o lado livre */
   ['#btTv', '#btNao'].forEach(function (q, i) {
     var n = $(q).style; n.top = b.top;
-    if (L.dt) n.left = px(parseFloat(b.left) + 42 + i * 40); else n.right = px($('#palco').offsetWidth - parseFloat(b.left) - 4 + i * 44);
+    n.left = L.dt ? px(parseFloat(b.left) + 42 + i * 40) : 'auto';          /* girar o celular troca o lado: o outro tem de sair */
+    n.right = L.dt ? 'auto' : px($('#palco').offsetWidth - parseFloat(b.left) - 4 + i * 44);
     n.flexDirection = L.dt ? 'row-reverse' : 'row';
   });
 }

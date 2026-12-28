@@ -88,8 +88,11 @@ public final class Tela extends Activity {
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
                 tudo.removeView(v);          // faltou memória e o Android fechou a página: faz outra, e o som não para
                 v.destroy();
+                if (isFinishing() || isDestroyed()) return true;
                 criarPagina();
-                carregar();
+                falhou = true;
+                if (visivel) relogio.postDelayed(carregar, 2000);      // sem pressa: a memória ainda está curta
+                else pagina.onPause();                                 // tela apagada: carrega quando ela voltar
                 return true;
             }
         });

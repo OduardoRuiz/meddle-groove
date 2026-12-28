@@ -157,6 +157,9 @@ class TesteConfig(unittest.TestCase):
         c = config.ler(self.escreve("[servidor]\nporta = 9000\n"))
         self.assertEqual((c["servidor"]["porta"], c["servidor"]["endereco"]), (9000, "127.0.0.1"))
 
+    def test_volume_sem_o_ponto_tambem_vale(self):
+        self.assertEqual(config.ler(self.escreve("[microfone]\nvolume_minimo = -50\n"))["microfone"]["volume_minimo"], -50.0)
+
     def test_erro_de_digitacao_aparece(self):
         for texto in ("[servidor]\nportta = 1\n", "[servidro]\nporta = 1\n", '[servidor]\nporta = "8770"\n'):
             with self.assertRaises(ValueError):

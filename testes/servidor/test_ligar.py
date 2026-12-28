@@ -48,5 +48,24 @@ class TesteLigar(unittest.TestCase):
             self.assertEqual(((Path(t) / "x.log").stat().st_size, (Path(t) / "x.antigo.log").stat().st_size), (0, ligar.MAXIMO + 1))
 
 
+class TestePedidoDeParar(unittest.TestCase):
+    def test_so_o_pedido_certo_desliga(self):
+        import socket
+        with socket.create_server(("127.0.0.1", 0)) as porta:
+            for estranho in (b"GET / HTTP/1.1\r\n", b""):
+                with socket.create_connection(porta.getsockname()) as c:
+                    c.sendall(estranho)
+            chegou = []
+            fio = threading.Thread(target=lambda: chegou.append(ligar.esperar_pedido(porta)))
+            fio.start()
+            fio.join(0.5)
+            self.assertEqual(chegou, [])
+            with socket.create_connection(porta.getsockname()) as c:
+                c.sendall(ligar.PARAR)
+                fio.join(5)
+                self.assertEqual(len(chegou), 1)
+                chegou[0].close()
+
+
 if __name__ == "__main__":
     unittest.main()

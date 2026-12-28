@@ -38,15 +38,17 @@ def copiar(maquina, pasta, rodar=rodar):
         if not nome.endswith(".zip") or "/" in nome or "\\" in nome or (pasta / nome).exists():
             continue
         parcial = pasta / (nome + ".parcial")
-        rodar("scp", "-q", *opcoes, f"root@{maquina}:{LA}/{nome}", str(parcial))
-        with zipfile.ZipFile(parcial) as z:
-            if ruim := z.testzip():
-                raise OSError(f"{nome} chegou estragado: {ruim}")
-        parcial.replace(pasta / nome)
+        try:
+            rodar("scp", "-q", *opcoes, f"root@{maquina}:{LA}/{nome}", str(parcial))
+            with zipfile.ZipFile(parcial) as z:
+                if ruim := z.testzip():
+                    raise OSError(f"{nome} chegou estragado: {ruim}")
+            parcial.replace(pasta / nome)
+        finally:
+            parcial.unlink(missing_ok=True)
         chegaram.append(nome)
-    for tipo in ("-sons.zip", ""):
-        velhos = sorted(a for a in pasta.glob("*.zip") if a.name.endswith("-sons.zip") == bool(tipo))[:-FICAM]
-        for a in velhos:
+    for tipo in {a.name.rsplit("-", 1)[-1] for a in pasta.glob("*.zip")}:         # cada tipo na sua conta: os automáticos não tiram os manuais
+        for a in sorted(pasta.glob("*-" + tipo))[:-FICAM]:
             a.unlink()
     return chegaram
 

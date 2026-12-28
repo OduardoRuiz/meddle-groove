@@ -401,10 +401,11 @@ function avisa(t, n) {
 }
 
 /* ================= o que está tocando ================= */
-var vivo = { estado: null, musica: null, pos: null }, atrasada;
+var vivo = { estado: null, musica: null, pos: null }, atrasada, linha, ouviu;
 function ouve() {
-  var c = new EventSource('/eventos');
-  c.onmessage = function (e) {
+  linha = new EventSource('/eventos'); ouviu = performance.now();
+  linha.onmessage = function (e) {
+    ouviu = performance.now();
     var m = JSON.parse(e.data), antes = vivo.musica && vivo.musica.id;
     if (m.tipo === 'vivo') return;
     if (m.tipo === 'posicao') { m.chegou = performance.now(); vivo.pos = m; return; }
@@ -415,8 +416,13 @@ function ouve() {
     if (antes !== (vivo.musica && vivo.musica.id)) { clearTimeout(atrasada); atrasada = setTimeout(function () { if (!ocupado()) carrega().then(function () { if (!ocupado()) desenha(); }, function () {}); }, 3000); }
   };
 }
+/* o servidor dá sinal a cada 5 s. Sem sinal, a ligação caiu calada: começa outra, e não mostra como atual o que já passou */
+setInterval(function () {
+  if (!linha || linha.readyState !== 2 && performance.now() - ouviu < 20000) return;
+  linha.close(); vivo.estado = vivo.musica = vivo.pos = null; if ($('#agora')) $('#agora').outerHTML = agora(); ouve();
+}, 5000);
 /* não refaz a página embaixo de quem está escrevendo ou ouvindo o trecho */
-function ocupado() { return ed || copiando || voltando || som || certeza || aMao || achar || volta || $('#porta').open || /INPUT|TEXTAREA/.test(document.activeElement.tagName); }
+function ocupado() { return ed || copiando || voltando || restaura || som || certeza || aMao || achar || volta || $('#porta').open || /INPUT|TEXTAREA/.test(document.activeElement.tagName); }
 function posicaoDe(id) {
   var p = vivo.pos; if (!p || !vivo.musica || +p.musica_id !== id || +vivo.musica.id !== id) return null;
   return p.posicao + (p.enviada_em - p.medida_em + (performance.now() - p.chegou) / 1000) * p.velocidade + p.ajuste;
@@ -579,7 +585,7 @@ function testaTudo() {
   testados = {};
   (function proximo() {
     testando = fila.shift() || null;
-    if (!testando) { var destes = testados; setTimeout(function () { if (testados === destes) testados = {}; }, 60000); olhaSaude().then(function () { desenha(); avisa(certos === total ? 'Todos os serviços responderam.' : certos + ' de ' + total + ' serviços funcionando.'); }); return; }
+    if (!testando) { var destes = testados; setTimeout(function () { if (testados === destes) testados = {}; }, 60000); olhaSaude().then(function () { if (location.hash === '#/saude') desenha(); avisa(certos === total ? 'Todos os serviços responderam.' : certos + ' de ' + total + ' serviços funcionando.'); }); return; }
     if (location.hash === '#/saude') desenha();
     var n = testando;
     api('POST', '/servico/' + n + '/testar', {}).then(function (r) { certos += r.ok; testados[n] = [r.ok ? '' : 'ruim', r.diz]; }, function (e) { testados[n] = ['ruim', e.message]; }).then(proximo);
@@ -925,7 +931,7 @@ var ACOES = {
   desfaz: function () { if (!desfaz) return; var n = desfaz; $('#recado').classList.remove('on'); api('POST', '/desfazer/' + n).then(carrega).then(function () { ed = null; relato = ''; avisa('Desfeito.'); desenha(); }).catch(function (e) { avisa(e.message); }); },
   fazBackup: function () {
     copiando = true; desenha();
-    api('POST', '/backup').then(function () { return olhaSaude(); }).then(function () { return 'Backup feito.'; }, function (e) { return e.message; }).then(function (t) { copiando = false; desenha(); avisa(t); });
+    api('POST', '/backup').then(function () { return olhaSaude(); }).then(function () { return 'Backup feito.'; }, function (e) { return e.message; }).then(function (t) { copiando = false; if (location.hash === '#/saude') desenha(); avisa(t); });
   },
   testa: testaTudo,
   liga: function (b) {
@@ -961,7 +967,7 @@ var ACOES = {
     if (!ed.lida.versos.length) { $('#colar').focus(); return; } salvaLetra(ed.lida.versos, ed.lida.como === 'falta' ? 'sem_tempo' : 'ok', 'Letra salva.');
   },
   inst: function () { var id = +location.hash.split('/')[2]; ed = { id: id, versao: MUS[id].versao }; salvaLetra([], 'instrumental', 'Marcada como instrumental.'); ed = null; },
-  move: function (b) { var n = +b.dataset.n; if (ed.v[0].inicio * 10 + n < 0) return; ed.desl += n; ed.mudou = true; ed.v.forEach(function (x) { x.inicio = Math.round(x.inicio * 100 + n * 10) / 100; if (x.fim !== null) x.fim = Math.round(x.fim * 100 + n * 10) / 100; }); pintaTempo(); },
+  move: function (b) { var n = +b.dataset.n; if (ed.v.some(function (x) { return x.inicio !== null && x.inicio * 10 + n < 0; })) return; ed.desl += n; ed.mudou = true; ed.v.forEach(function (x) { if (x.inicio === null) return; x.inicio = Math.round(x.inicio * 100 + n * 10) / 100; if (x.fim !== null) x.fim = Math.round(x.fim * 100 + n * 10) / 100; }); pintaTempo(); },
   sel: function (b) { ed.sel = +b.dataset.n; pintaTempo(); },
   marca: marcaVerso,
   comecou: function () {
@@ -1060,7 +1066,7 @@ function mudou() {
   if (ed && ed.mudou && location.hash !== ed.rota) {
     if (!confirm('Sair sem salvar? O que você mudou se perde.')) { history.replaceState(null, '', ed.rota); return; }
   } else if (ed && ed.mudou) return;
-  ed = null; MUS = {}; certeza = false; achar = ''; testados = {}; fora = aMao = null; paraSom(); desenha(true);
+  ed = restaura = null; MUS = {}; certeza = false; achar = ''; testados = {}; fora = aMao = null; paraSom(); desenha(true);
 }
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.body.classList.add('calmo');
 carrega().then(function () { desenha(); ouve(); }).catch(function (e) { $('#tela').innerHTML = nada('O painel não abriu.', h(e.message)); });

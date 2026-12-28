@@ -25,6 +25,14 @@ class TesteCopiar(unittest.TestCase):
             la[:] = nomes + ["2026-12-21_03-00-00-auto.zip"]
             self.assertEqual(copiar("caixa", Path(t) / "b", rodar), la[-1:])
 
+    def test_os_automaticos_nao_tiram_os_manuais(self):
+        with tempfile.TemporaryDirectory() as t:
+            for d in range(1, 21):
+                (Path(t) / f"2026-12-{d:02d}-auto.zip").touch()
+            (Path(t) / "2026-11-01-manual.zip").touch()
+            copiar("caixa", Path(t), lambda *_: "")
+            self.assertEqual((len(list(Path(t).glob("*-auto.zip"))), len(list(Path(t).glob("*-manual.zip")))), (FICAM, 1))
+
     def test_estragado_nao_entra(self):
         with tempfile.TemporaryDirectory() as t:
             def rodar(programa, *resto):
@@ -33,7 +41,7 @@ class TesteCopiar(unittest.TestCase):
                 Path(resto[-1]).write_bytes(b"cortado")
             with self.assertRaises(zipfile.BadZipFile):
                 copiar("caixa", Path(t), rodar)
-            self.assertEqual(list(Path(t).glob("*.zip")), [])
+            self.assertEqual(list(Path(t).iterdir()), [])
 
     def test_documentos_so_quando_mudam(self):
         with tempfile.TemporaryDirectory() as t:
