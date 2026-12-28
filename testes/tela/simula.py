@@ -2,7 +2,7 @@
 O caminho é o de verdade (Canal e página). O banco é uma cópia na memória. Muda-se de cena por /cena?..., por exemplo:
   /cena?musica=12&em=30      música do banco, no segundo 30        &trad=1 ou metade   inventa tradução   &curios=3   &capa=0
   /cena?musica=12&letra=rascunho|sem_tempo|nenhuma                  /cena?estado=espera|ouvindo|procurando|desconhecida   &mic=0
-  /cena?mover=1&em=80        só muda o ponto da música"""
+  /cena?mover=1&em=80        só muda o ponto da música          &onde=fone         a cena vai para o modo fone"""
 import asyncio
 import shutil
 import sqlite3
@@ -21,6 +21,7 @@ from servidor.busca import Busca  # noqa: E402
 from servidor.canal import Canal  # noqa: E402
 from servidor.chaves import Chaves  # noqa: E402
 from servidor.fila import TRADUCAO, Fila  # noqa: E402
+from servidor.fone import Fone  # noqa: E402
 from servidor.madrugada import Madrugada  # noqa: E402
 from servidor.painel import Painel  # noqa: E402
 from servidor.web import criar  # noqa: E402
@@ -89,9 +90,11 @@ def main():
             shutil.copytree(origem.parent / sub, Path(pasta.name) / sub)
     banco, canal = Banco(copia), Canal()
     canal.mudar_estado("ouvindo", True)
+    sala = canal
 
     async def cena(pedido):
         q = pedido.query
+        canal = fone.canal if q.get("onde") == "fone" else sala
         em = float(q.get("em", 0))
         if "tv" in q:
             TvFalsa.vai = q["tv"]
@@ -131,7 +134,9 @@ def main():
     servicos, busca, fila = SemServicos(), Busca(banco, canal, Path(pasta.name) / "capas", chaves=chaves), Fila(banco, canal, pasta.name, chaves=chaves, madrugada=Madrugada(Path(pasta.name) / "madrugada.json", 2, 6, {TRADUCAO: 200}, 30))
     fila.madrugada._feito = {"dia": "2026-12-27", "saiu": {TRADUCAO: 142}}
     fila._cota = {"semana": {"resta": .83, "volta": time.time() + 6 * 86400}, "cinco_horas": {"resta": .18, "volta": time.time() + 4000}}
-    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", escuta=EscutaFalsa(canal), painel=Painel(banco, canal, pasta.name, busca=busca, chaves=chaves, testar=teste_falso), fila=fila, busca=busca, tv=TvFalsa(),
+    fone = Fone(banco, canal, busca, fila)
+    fone.olhar = lambda: None                # aqui quem manda é a /cena
+    app = criar(banco, canal, servicos, Path(pasta.name) / "capas", escuta=EscutaFalsa(canal), painel=Painel(banco, canal, pasta.name, busca=busca, chaves=chaves, testar=teste_falso), fila=fila, fone=fone, busca=busca, tv=TvFalsa(),
                 aparelho=lambda: medir(pasta.name) | ({"temperatura": 86} if servicos.mal else {}))
     app.router.add_get("/cena", cena)
     web.run_app(app, host="127.0.0.1", port=8771, print=None)

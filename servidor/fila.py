@@ -55,30 +55,30 @@ class Fila:
         return self._cota if self.relogio() - self._cota_em < COTA_VELHA else None
 
     # --- a conversa ---
-    async def _porta(self, pedido):
+    async def porta(self, pedido):
         if not self._porteiro.deixa(pedido.method, pedido.path, pedido.headers, await pedido.read()):
             log.warning("recusei em %s quem não tem a chave do ajudante: %s", pedido.path, pedido.remote)
             raise web.HTTPForbidden()
         self._visto = self.relogio()
 
-    def _responder(self, pedido, dados=None):
+    def responder(self, pedido, dados=None):
         corpo, situacao = (json.dumps(dados).encode(), 200) if dados is not None else (b"", 204)
         assinada = assinatura.da_resposta(self._porteiro.chave, pedido.path, pedido.headers[assinatura.VEZ], situacao, corpo)
         return web.Response(status=situacao, body=corpo, content_type="application/json", headers={assinatura.ASSINATURA: assinada})
 
     async def entregar(self, pedido):
         """Em /ajudante/traducao só sai tradução: assim, muita curiosidade para procurar nunca segura a letra da música que toca."""
-        await self._porta(pedido)
+        await self.porta(pedido)
         fim = time.monotonic() + ESPERA
         while time.monotonic() < fim and pedido.transport and not pedido.transport.is_closing():    # quem desistiu não leva a música
             if achou := self._proxima(pedido.path.endswith("/traducao")):
                 servico, m, versos = achou
                 self._fora[servico, m["id"]] = self.relogio() + COM_ELE
-                if self.madrugada and servico == TRADUCAO and m["id"] != self._na_tela():      # a da tela não espera a noite nem entra na conta dela
+                if self.madrugada and servico == TRADUCAO and m["id"] not in self._nas_telas():      # a da tela não espera a noite nem entra na conta dela
                     self.madrugada.contar(servico)
-                return self._responder(pedido, {"servico": servico, "musica": m["id"], "nomes": _nomes(m)} | ({"versos": tradutor.versos_do_pedido(m, versos)} if versos else {}))
+                return self.responder(pedido, {"servico": servico, "musica": m["id"], "nomes": _nomes(m)} | ({"versos": tradutor.versos_do_pedido(m, versos)} if versos else {}))
             await asyncio.sleep(self.olhar)
-        return self._responder(pedido)
+        return self.responder(pedido)
 
     # --- o que o descobridor pede ao PC (servidor/no_pc.py) ---
     async def pedir_ao_pc(self, servico, dados, limite):
@@ -96,7 +96,7 @@ class Fila:
 
     async def entregar_descoberta(self, pedido):
         """O ajudante faz um por vez. Se ele pede outro sem ter respondido, religou no meio: leva o mesmo de novo."""
-        await self._porta(pedido)
+        await self.porta(pedido)
         for p in self._pedidos.values():
             p["levado"] = False
         fim = time.monotonic() + ESPERA
@@ -104,9 +104,9 @@ class Fila:
             for n, p in self._pedidos.items():
                 if not p["levado"]:
                     p["levado"] = True
-                    return self._responder(pedido, {"servico": p["servico"], "pedido": n} | p["dados"])
+                    return self.responder(pedido, {"servico": p["servico"], "pedido": n} | p["dados"])
             await asyncio.sleep(self.olhar)
-        return self._responder(pedido)
+        return self.responder(pedido)
 
     def _descobriu(self, d):
         """Uma resposta que chegou tarde não encontra mais o pedido: não faz mal, ele será feito de novo."""
@@ -117,12 +117,12 @@ class Fila:
 
     async def vivo(self, pedido):
         """Com todos os canais ocupados, é por aqui que se sabe que o PC continua ligado."""
-        await self._porta(pedido)
-        return self._responder(pedido)
+        await self.porta(pedido)
+        return self.responder(pedido)
 
     async def receber_cota(self, pedido):
         """Quanto resta do agy, para a tela de Saúde. resta: de 0 a 1. volta: hora em que a cota se renova."""
-        await self._porta(pedido)
+        await self.porta(pedido)
         try:
             d = await pedido.json()
             cota = {nosso: {"resta": min(1.0, max(0.0, float(d[dele]["resta"]))), "volta": datetime.fromisoformat(v).timestamp() if (v := d[dele].get("volta")) else None}
@@ -130,14 +130,14 @@ class Fila:
         except (AttributeError, KeyError, TypeError, ValueError):
             raise web.HTTPBadRequest() from None
         self._cota, self._cota_em = cota, self.relogio()
-        return self._responder(pedido, {})
+        return self.responder(pedido, {})
 
     async def receber(self, pedido):
-        await self._porta(pedido)
+        await self.porta(pedido)
         try:
             d = await pedido.json()
             if "pedido" in d:
-                return self._responder(pedido, {"salvos": self._descobriu(d)})
+                return self.responder(pedido, {"salvos": self._descobriu(d)})
             id_, servico = int(d["musica"]), d["servico"]
             if "erro" in d:
                 falta = str(d["erro"])[:200] or "sem detalhe"
@@ -156,11 +156,12 @@ class Fila:
         else:
             self._falhas.pop((servico, id_), None)
             self._fora.pop((servico, id_), None)
-        return self._responder(pedido, {"salvos": salvos})
+        return self.responder(pedido, {"salvos": salvos})
 
     # --- o que falta ---
-    def _na_tela(self):
-        return self.canal.musica and int(self.canal.musica["id"])
+    def _nas_telas(self):
+        """A da sala e a do modo fone."""
+        return {int(c.musica["id"]) for c in (self.canal, *self.canal.irmaos) if c.musica}
 
     def _sem_curiosidades(self):
         return self.banco.sem_curiosidades(self.relogio() - NADA)
@@ -168,14 +169,14 @@ class Fila:
     def _proxima(self, so_traducao=False):
         """Primeiro a que está tocando, depois a mais nova. Na mesma música, a tradução vai antes. Com a madrugada, as outras traduções
         esperam a noite; as curiosidades só esperam se a cota estiver baixa."""
-        agora, na_tela = self.relogio(), self._na_tela()
+        agora, nas_telas = self.relogio(), self._nas_telas()
         tudo = [(TRADUCAO, m, versos) for m, versos in tradutor.faltam(self.banco) if self.chaves.ligado("traducao")] + ([] if so_traducao or not self.chaves.ligado("curiosidades") else [(CURIOSIDADES, m, None) for m in self._sem_curiosidades()])
         if self.madrugada:
             cota = self._cota_de_agora()
             noite, tem = self.madrugada.deixa(TRADUCAO, cota), not self.madrugada.sem_cota(cota)
-            tudo = [x for x in tudo if (tem if x[0] == CURIOSIDADES else noite or x[1]["id"] == na_tela)]
+            tudo = [x for x in tudo if (tem if x[0] == CURIOSIDADES else noite or x[1]["id"] in nas_telas)]
         return max((x for x in tudo if self._fora.get((x[0], x[1]["id"]), 0) <= agora),
-                   key=lambda x: (x[1]["id"] == na_tela, x[0] == TRADUCAO, x[1]["id"]), default=None)
+                   key=lambda x: (x[1]["id"] in nas_telas, x[0] == TRADUCAO, x[1]["id"]), default=None)
 
     # --- o que voltou: (quantos entraram, o que faltou) ---
     def _traduziu(self, id_, d):

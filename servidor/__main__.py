@@ -17,6 +17,7 @@ from .descobridor import Descobridor, Pesquisa, Transcritor
 from .escuta import Escuta
 from . import no_pc, ordem
 from .fila import TRADUCAO, Fila
+from .fone import Fone
 from .madrugada import Madrugada
 from .ouvido import Microfone, Ouvido
 from .painel import Painel
@@ -73,7 +74,7 @@ def ligar(c, copias):
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
                           painel=Painel(banco, canal, dados, escuta, busca, copias=copias, reiniciar=_parar, chaves=chaves,
-                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, busca=busca, aparelho=lambda: medir(dados), tv=Tv(dados / "tv.json", c["servidor"]["porta"]),
+                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, fone=Fone(banco, canal, busca, fila), busca=busca, aparelho=lambda: medir(dados), tv=Tv(dados / "tv.json", c["servidor"]["porta"]),
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

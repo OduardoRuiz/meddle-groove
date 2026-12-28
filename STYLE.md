@@ -118,7 +118,11 @@ As fontes ficam **no nosso servidor**, não no Google Fonts: a tela precisa abri
 - **TV** [Decidido 27/12/2026]: uma telinha, do mesmo tamanho, ao lado do ↻ e antes do ⊘. Fica em todas as fases, menos NO SIGNAL, e não existe na tela da TV. Um toque abre a tela na TV
   (`POST /tv`, sem senha). A resposta aparece ao lado dele, com o ⊘ escondido: ACCEPT ON YOUR TV (âmbar, até alguém responder), e por 5 segundos ON YOUR TV (turquesa), NOT ALLOWED ON TV
   ou TV DID NOT OPEN (âmbar). Não achou a TV: só o desenho fica âmbar por 5 segundos, sem texto (pedido do dono).
-- Em pé, o rodapé fica à esquerda, para os três botões caberem [27/12/2026].
+- **Modo fone** [Decidido 28/12/2026]: um fonezinho, do mesmo tamanho, entre a TV e o ⊘. Um toque e **só esta tela** passa a mostrar o Spotify do computador
+  (`/fone/eventos`); o desenho fica aceso em âmbar, no mesmo lugar, e os outros três somem, porque mexem na sala. Outro toque volta. Vale até fechar a página.
+  No rodapé, MIC ACTIVE vira HEADPHONES e ANALOG CAPTURE vira SPOTIFY. Parado: NOTHING PLAYING ON SPOTIFY, ou SPOTIFY NOT FOUND ON YOUR PC.
+  No computador, que usa o desenho da TV, é o único botão, no canto do rodapé. Na TV de verdade ele não existe.
+- Em pé, o rodapé fica à esquerda e só com a duração, sem o número da faixa, para os quatro botões caberem [28/12/2026].
 - **Não é essa** [Decidido 26/12/2026, feito 27/12/2026]: o sinal ⊘, do mesmo tamanho, ao lado do ↻, só com música na tela. O primeiro toque pergunta
   NOT THIS SONG? em âmbar por 4 segundos (em pé, no lugar do rodapé); o segundo confirma (`POST /nao_e`, sem senha).
 

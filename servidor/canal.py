@@ -15,6 +15,7 @@ class Canal:
         self.estado = {"tipo": "estado", "estado": "espera", "microfone": False, "musica_id": None}
         self.musica = self.posicao = None
         self._telas = set()
+        self.irmaos = []      # canais que também recebem letra, capa e tradução novas (servidor/fone.py)
 
     # --- quem publica ---
     def mudar_estado(self, estado, microfone=None):
@@ -33,6 +34,8 @@ class Canal:
 
     def atualizar_musica(self, musica):
         """Letra corrigida ou tradução pronta. Ignora se a música já não é a que está tocando."""
+        for c in self.irmaos:
+            c.atualizar_musica(musica)
         if self.musica and self.musica["id"] == musica["id"]:
             self.musica = musica
             self._manda(musica)

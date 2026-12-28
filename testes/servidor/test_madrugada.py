@@ -43,7 +43,7 @@ class TesteMadrugada(unittest.TestCase):
             return None
         servico, m = achou[0], achou[1]["id"]
         self.fila._fora[servico, m] = self.hora + 9e9
-        if servico == TRADUCAO and m != self.fila._na_tela():
+        if servico == TRADUCAO and m not in self.fila._nas_telas():
             self.noite.contar(servico)
         return servico, m
 

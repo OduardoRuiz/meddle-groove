@@ -12,7 +12,7 @@ TELAS = Path(__file__).parent / "telas"
 SINAL = web.AppKey("sinal", float)
 
 
-def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None, painel=None, fila=None, busca=None, aparelho=None, copias=None, tv=None):
+def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(), ao_fechar=(), descobridor=None, celular=None, painel=None, fila=None, busca=None, aparelho=None, copias=None, tv=None, fone=None):
     """aparelho: função que mede o aparelho (servidor/aparelho.py). tarefas: funções assíncronas que rodam enquanto o servidor estiver ligado."""
     pasta_capas = Path(pasta_capas)
     pasta_capas.mkdir(parents=True, exist_ok=True)
@@ -25,6 +25,12 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         return web.FileResponse(TELAS / "painel.html", headers={"Cache-Control": "no-cache"})
 
     async def eventos(pedido):
+        return await avisar(pedido, canal)
+
+    async def eventos_do_fone(pedido):
+        return await avisar(pedido, fone.canal)
+
+    async def avisar(pedido, canal):
         resposta = web.StreamResponse(headers={"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store"})
         await resposta.prepare(pedido)
         assistindo = canal.assistir(pedido.app[SINAL])
@@ -75,6 +81,8 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
 
     async def ao_desligar(_):
         canal.fechar()
+        if fone:                  # a página aberta seguraria o desligamento
+            fone.canal.fechar()
         if celular:
             await celular.fechar()
 
@@ -98,6 +106,9 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         ao_fechar = (tv.fechar, *ao_fechar)
     if fila:
         app.add_routes(fila.rotas())
+    if fone:
+        app.add_routes([web.get("/fone/eventos", eventos_do_fone), *fone.rotas()])
+        tarefas, ao_fechar = (*tarefas, fone.rodar), (fone.fechar, *ao_fechar)
     if painel:
         app.add_routes([web.get("/painel", pagina_do_painel), *painel.rotas()])
         ao_fechar = (painel.fechar, *ao_fechar)

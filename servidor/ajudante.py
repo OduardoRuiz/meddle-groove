@@ -22,6 +22,7 @@ from .curioso import abrir_todas, curiosidades
 from .descobridor import Pesquisa, Transcritor, rodar_programa
 from .fila import COTA, CURIOSIDADES, ESPERA, TRADUCAO, VIVO
 from .no_pc import OUVIR, PROCURAR
+from .spotify import FONE, Spotify, chamada
 from .tradutor import REGRAS
 
 log = logging.getLogger(__name__)
@@ -89,10 +90,10 @@ class Registro:
 
 
 class Ajudante:
-    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas, cota=None, transcritor=None):
-        """cota: função que devolve o que ler_cota devolve."""
+    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas, cota=None, transcritor=None, spotify=None):
+        """cota: função que devolve o que ler_cota devolve. spotify: servidor/spotify.py, para o modo fone."""
         self.servidor, self.chave, self.rodar, self.registro, self.pausa = servidor.rstrip("/"), chave, rodar, registro, pausa
-        self.abrir, self.cota, self.transcritor, self._ligado = abrir, cota, transcritor, None
+        self.abrir, self.cota, self.transcritor, self.spotify, self._ligado = abrir, cota, transcritor, spotify, None
 
     def _situacao(self, ligado, motivo=""):
         if ligado != self._ligado:
@@ -190,7 +191,8 @@ class Ajudante:
                     # servidor fora do ar não gasta cota: basta tentar de tempo em tempo
                     await asyncio.sleep(min(self.pausa * 2 ** min(erros - 1, 10), PAUSA_MAXIMA) if self._ligado else self.pausa)
         async with aiohttp.ClientSession() as sessao:
-            await asyncio.gather(ver_cota(sessao), vivo(sessao), *(um(sessao, c) for c in CAMINHOS))
+            fone = [self.spotify.contar(lambda d: self._falar(sessao, "POST", FONE, d, espera=5))] if self.spotify else []
+            await asyncio.gather(ver_cota(sessao), vivo(sessao), *fone, *(um(sessao, c) for c in CAMINHOS))
 
 
 def main():
@@ -212,7 +214,8 @@ def main():
     try:
         asyncio.run(Ajudante(c["ajudante"]["servidor"] or f"http://127.0.0.1:{c['servidor']['porta']}", assinatura.ler(arquivo), rodar,
                              Registro(c["servidor"]["dados"] / "registro-agy"),
-                             abrir=lambda links: abrir_todas(links, c["ajudante"]["contato"]), cota=cota, transcritor=Transcritor.achar(c["letra"])).rodar_sempre())
+                             abrir=lambda links: abrir_todas(links, c["ajudante"]["contato"]), cota=cota, transcritor=Transcritor.achar(c["letra"]),
+                             spotify=Spotify(comando) if (comando := chamada()) else None).rodar_sempre())
     except KeyboardInterrupt:
         pass
 

@@ -43,6 +43,9 @@ traduzir e apagar. Ver é livre; para alterar, ele pede uma senha, criada na pri
 fonte: o programa abre a página e só aceita se o trecho que a prova estiver lá. Roda no computador que tem o `agy`, que pode ser
 outro: ele se liga ao servidor, espera música nova e devolve a tradução. Ver `[ajudante]` em `configuracao.exemplo.toml`.
 
+**Modo fone:** o botão do fone, na tela, troca só aquele aparelho para a letra do que o Spotify toca no computador, sem mexer na TV nem no microfone.
+O ajudante pergunta ao Windows o que está tocando, sem senha nem conta do Spotify. Precisa do Windows e do app do Spotify.
+
 A biblioteca que aprende precisa do programa `meddle_olaf`, compilado por `servidor/olaf/compilar.sh`. Sem ele, o reconhecimento pelo Shazam continua, mas nada é aprendido
 nem guardado.
 
