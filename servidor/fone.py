@@ -1,4 +1,4 @@
-"""O modo fone: o botão do fone, em cada tela, mostra a letra do que o Spotify toca no computador do dono, sem mexer na TV, no microfone nem no histórico.
+"""O modo fone: o botão do fone, em cada tela, mostra a letra do que o Spotify toca no computador do dono, sem mexer na TV nem no microfone. No histórico, sai como "fone".
 
 O ajudante conta o que está tocando (servidor/spotify.py). A tela é a mesma da sala, com outro canal (/fone/eventos).
 Só trabalha com alguma tela em modo fone: senão, tudo o que se ouve no Spotify entraria na biblioteca e gastaria a cota do Gemini."""
@@ -19,6 +19,7 @@ PAUSA_LONGA = 600    # parada por mais tempo que isto, a tela descansa
 FIRME = 3            # uma música nova só entra na biblioteca depois deste tempo: quem está pulando faixas não a enche
 MUSICA = 1800        # segundos: mais comprido que isto é podcast
 CAPA = 8             # segundos esperando o iTunes
+VOLTOU = 600         # segundos: a mesma música, retomada antes disto, é a mesma linha do histórico
 PROCURAR = 60        # segundos entre uma procura de código e a outra: o Shazam bloqueia quem pergunta demais
 FALHOU = 3600        # segundos de descanso se a procura der erro
 DIFERENCA = 0.25     # segundos: menos que isto não vale avisar a tela
@@ -33,6 +34,7 @@ class Fone:
         principal.irmaos.append(self.canal)      # letra, capa e tradução que chegarem depois também vêm para cá
         self._d, self._em, self._parou = None, 0.0, None
         self._faixa, self._desde, self._id, self._criando = None, 0.0, None, None
+        self._toque = None, None, 0.0            # música, linha do histórico e até quando tocou
 
     async def receber(self, pedido):
         await self.fila.porta(pedido)
@@ -75,6 +77,12 @@ class Fone:
             self.canal.tocar(self.banco.mensagem_musica(self._id), d["posicao"], self._em, velocidade, ajuste)
         elif (p := self.canal.posicao)["velocidade"] != velocidade or p["ajuste"] != ajuste or abs(p["posicao"] + (self._em - p["medida_em"]) * p["velocidade"] - d["posicao"]) > DIFERENCA:
             self.canal.mover(d["posicao"], self._em, velocidade, ajuste)
+        if d["tocando"] and agora - self._desde >= FIRME:
+            id_, linha, ate = self._toque
+            if id_ != self._id or agora - ate > VOLTOU:
+                linha = self.banco.tocou(self._id, self._desde, 0, "fone")
+            self.banco.tocou_ate(linha, agora)
+            self._toque = self._id, linha, agora
         return None
 
     def _descansar(self, microfone):

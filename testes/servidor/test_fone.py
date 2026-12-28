@@ -85,8 +85,40 @@ class TesteFone(unittest.IsolatedAsyncioTestCase):
         self.toca()
         self.assertEqual((self.fone.canal.estado["estado"], self.fone.canal.musica["id"], self.fone.canal.posicao["posicao"]), ("tocando", str(m), 10.0))
         self.assertEqual((self.sala.estado["estado"], self.sala.musica), ("ouvindo", None))
-        self.assertEqual(self.banco.c.execute("SELECT count(*) FROM historico").fetchone()[0], 0)      # o descobridor usa a sequência da sala
         self.assertEqual(self.busca.pedidas, [m])
+
+    async def test_historico_do_fone(self):
+        self.banco.criar_musica("Echoes", "Pink Floyd")
+        self.banco.criar_musica("Fearless", "Pink Floyd")
+        self.banco.criar_sem_nome(1000.0, 90.0, "x.wav")
+        self.abrir()
+
+        def linhas():
+            return [tuple(h) for h in self.banco.c.execute("SELECT musica_id, inicio, tocou FROM historico WHERE quem = 'fone' ORDER BY id")]
+        self.toca()
+        self.assertEqual(linhas(), [])                      # pulou antes de firmar: não conta
+        self.toca("Fearless")
+        self.passa(fone.FIRME)
+        self.passa(12)
+        self.assertEqual(linhas(), [(2, 1000.0, 15.0)])
+        self.fone.canal._telas.clear()
+        self.passa(5)
+        self.abrir()                                        # recarregou a página
+        self.toca("Fearless")
+        self.passa(fone.FIRME)
+        self.assertEqual(len(linhas()), 1)
+        toques = self.banco.toques_perto_de_sem_nome()[0]   # o descobridor usa a sequência da sala, sem o fone
+        self.assertEqual([t["titulo"] for t in toques], [None])
+        self.assertEqual({m["id"] for m in self.banco.sem_codigo()}, {1, 2})
+
+    async def test_painel_aberto_espia_sem_ligar_o_modo(self):
+        r = await self.sessao.get(self.site.make_url("/fone/eventos?painel=1"))
+        await r.content.readline()
+        self.assertEqual((self.fone.canal.telas, len(self.fone.canal._telas)), (0, 1))
+        self.toca()
+        self.passa(10)
+        self.assertEqual(self.musicas(), 0)
+        r.close()
 
     async def test_sem_tela_no_fone_nada_entra(self):
         self.toca()

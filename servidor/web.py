@@ -33,7 +33,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
     async def avisar(pedido, canal):
         resposta = web.StreamResponse(headers={"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store"})
         await resposta.prepare(pedido)
-        assistindo = canal.assistir(pedido.app[SINAL])
+        assistindo = canal.assistir(pedido.app[SINAL], painel="painel" in pedido.query)
         try:
             async for m in assistindo:
                 await resposta.write(em_sse(m))

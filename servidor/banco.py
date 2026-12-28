@@ -141,7 +141,7 @@ class Banco:
     def sem_codigo(self):
         """As que entraram pelo modo fone, nunca tocaram na sala e não têm o código da gravação (ISRC)."""
         return self.c.execute("SELECT id, titulo, artista FROM musica WHERE isrc IS NULL AND NOT EXISTS (SELECT 1 FROM impressao WHERE musica_id = musica.id) "
-                              "AND NOT EXISTS (SELECT 1 FROM historico WHERE musica_id = musica.id) ORDER BY id DESC").fetchall()
+                              "AND NOT EXISTS (SELECT 1 FROM historico WHERE musica_id = musica.id AND quem IS NOT 'fone') ORDER BY id DESC").fetchall()
 
     def guardar_codigo(self, musica_id, isrc):
         """Só se faltar, e se nenhuma outra música já o tiver. Devolve se guardou."""
@@ -444,13 +444,14 @@ class Banco:
         return json.loads(s["recusadas"] or "[]") if s else []
 
     def toques_perto_de_sem_nome(self, antes=3 * 3600):
-        """([o histórico desde pouco antes da mais antiga sem nome], {id: a sem nome, e se o som dela já foi aprendido})."""
+        """([o histórico desde pouco antes da mais antiga sem nome], {id: a sem nome, e se o som dela já foi aprendido}).
+        O que tocou no fone fica de fora: não faz parte da sequência da sala."""
         sons = {s["id"]: s for s in self.c.execute("SELECT s.*, coalesce(i.pronta, 0) AS pronta, (SELECT min(inicio) FROM historico WHERE sem_nome_id = s.id) AS desde "
                                                    "FROM sem_nome s LEFT JOIN impressao i ON i.id = s.impressao_id")}
         if not sons:
             return [], sons
         toques = self.c.execute("SELECT h.inicio, h.tocou, h.sem_nome_id, m.titulo, m.artista, s.situacao, s.impressao_id FROM historico h LEFT JOIN musica m ON m.id = h.musica_id "
-                                "LEFT JOIN sem_nome s ON s.id = h.sem_nome_id WHERE h.inicio >= ? ORDER BY h.inicio, h.id", (min(s["desde"] or s["ouvida_em"] for s in sons.values()) - antes,))
+                                "LEFT JOIN sem_nome s ON s.id = h.sem_nome_id WHERE h.inicio >= ? AND h.quem IS NOT 'fone' ORDER BY h.inicio, h.id", (min(s["desde"] or s["ouvida_em"] for s in sons.values()) - antes,))
         return [dict(t) for t in toques], sons
 
     def achar_parecida(self, chave, fazer_chave):

@@ -79,6 +79,8 @@ main { padding: 40px clamp(20px, 4vw, 56px) 64px; max-width: 1240px; width: 100%
 #agora .nome { font: 700 46px/1 'Fredoka', sans-serif; letter-spacing: .03em; text-transform: uppercase; margin: 10px 0 8px; overflow-wrap: anywhere; }
 #agora .banda { font: 500 20px/1.2 'Fredoka', sans-serif; }
 #agora .onde { margin-top: 10px; color: var(--amber-led); }
+#agora .outra { display: inline-block; margin-top: 10px; color: var(--text-muted); }
+#agora .outra:hover { color: var(--text-main); }
 #agora .onde + .num { display: block; margin-top: 6px; color: var(--text-muted); }
 #agora .verOnda { position: absolute; left: 0; bottom: 6px; width: 200%; height: 34px; animation: anda 24s linear infinite; }
 .verOnda path { fill: none; stroke: var(--ping-teal); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
@@ -369,7 +371,7 @@ function dia(s) {
   var d = dataDe(s), hoje = new Date(), ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
   return d.toDateString() === hoje.toDateString() ? 'Hoje' : d.toDateString() === ontem.toDateString() ? 'Ontem' : d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, function (c) { return c.toUpperCase(); });
 }
-var QUEM = { biblioteca: 'Biblioteca', shazam: 'Shazam', letra: 'Pela letra', playlist: 'Pela playlist', dono: 'Você deu o nome' };
+var QUEM = { biblioteca: 'Biblioteca', shazam: 'Shazam', letra: 'Pela letra', playlist: 'Pela playlist', dono: 'Você deu o nome', fone: 'Fone' };
 var LETRA = { ok: ['Letra pronta', ''], rascunho: ['Rascunho para aprovar', 'aviso'], sem_tempo: ['Sem tempo', 'aviso'], sem_letra: ['Sem letra', 'aviso'], instrumental: ['Instrumental', ''] };
 function trad(m) { return { ok: ['Traduzida', ''], fila: ['Falta em ' + plural(m.faltam, 'verso', 'versos'), 'aviso'], nao_precisa: ['Não precisa', ''], espera_letra: ['Espera a letra', ''] }[m.traducao]; }
 
@@ -423,6 +425,26 @@ setInterval(function () {
   if (!linha || linha.readyState !== 2 && performance.now() - ouviu < 20000) return;
   linha.close(); vivo.estado = vivo.musica = vivo.pos = null; if ($('#agora')) $('#agora').outerHTML = agora(); ouve();
 }, 5000);
+/* o que toca no fone vem por outro canal. painel=1: só espia, sem ligar o modo fone */
+var fone = { musica: null, parada: false }, linhaFone, ouviuFone, atrasadaFone;
+function ouveFone() {
+  linhaFone = new EventSource('/fone/eventos?painel=1'); ouviuFone = performance.now();
+  linhaFone.onmessage = function (e) {
+    ouviuFone = performance.now();
+    var m = JSON.parse(e.data), antes = fone.musica && fone.musica.id;
+    if (m.tipo === 'vivo') return;
+    if (m.tipo === 'musica') fone.musica = m;
+    else if (m.tipo === 'posicao') { if (fone.parada === !m.velocidade) return; fone.parada = !m.velocidade; }
+    else if (m.estado !== 'tocando') fone.musica = null;
+    if (!D) return;
+    if ($('#agora')) $('#agora').outerHTML = agora();
+    if (fone.musica && antes !== fone.musica.id) { clearTimeout(atrasadaFone); atrasadaFone = setTimeout(function () { if (!ocupado()) carrega().then(function () { if (!ocupado()) desenha(); }, function () {}); }, 5000); }
+  };
+}
+setInterval(function () {
+  if (!linhaFone || linhaFone.readyState !== 2 && performance.now() - ouviuFone < 20000) return;
+  linhaFone.close(); fone.musica = null; if ($('#agora')) $('#agora').outerHTML = agora(); ouveFone();
+}, 5000);
 /* não refaz a página embaixo de quem está escrevendo ou ouvindo o trecho */
 function ocupado() { return ed || copiando || voltando || restaura || som || certeza || aMao || achar || volta || $('#porta').open || /INPUT|TEXTAREA/.test(document.activeElement.tagName); }
 function posicaoDe(id) {
@@ -430,8 +452,8 @@ function posicaoDe(id) {
   return p.posicao + (p.enviada_em - p.medida_em + (performance.now() - p.chegou) / 1000) * p.velocidade + p.ajuste;
 }
 function agora() {
-  var m = vivo.musica, e = vivo.estado ? vivo.estado.estado : 'espera';
-  if (m) return '<section id="agora"><a class="capa" href="#/musica/' + h(m.id) + '">' + capa(m.capa) + '</a><div><div class="estado"><i></i>Tocando agora</div><div class="nome">' + h(m.titulo) + '</div><div class="banda">' + h(m.artista) + '</div>' + (m.disco ? '<div class="onde">' + h(m.disco) + (m.ano ? ' (' + m.ano + ')' : '') + '</div>' : '') + '</div>' + onda() + '</section>';
+  var m = vivo.musica || fone.musica, e = vivo.estado ? vivo.estado.estado : 'espera', f = fone.musica, noFone = fone.parada ? 'No fone, em pausa' : 'Tocando no fone';
+  if (m) return '<section id="agora"><a class="capa" href="#/musica/' + h(m.id) + '">' + capa(m.capa) + '</a><div><div class="estado"><i></i>' + (vivo.musica ? 'Tocando agora' : noFone) + '</div><div class="nome">' + h(m.titulo) + '</div><div class="banda">' + h(m.artista) + '</div>' + (m.disco ? '<div class="onde">' + h(m.disco) + (m.ano ? ' (' + m.ano + ')' : '') + '</div>' : '') + (vivo.musica && f ? '<a class="outra" href="#/musica/' + h(f.id) + '">' + noFone + ': ' + h(f.titulo) + ', ' + h(f.artista) + '</a>' : '') + '</div>' + onda() + '</section>';
   var t = { ouvindo: ['Ouvindo', 'Som na sala', 'Descobrindo se é música.'], procurando: ['Ouvindo', 'Procurando', 'Tem música. Falta saber qual.'], desconhecida: ['Ouvindo', 'Não sei qual é', 'Se tocar por mais de um minuto, ela aparece em Sem nome.'] }[e] || (vivo.estado && !vivo.estado.microfone ? ['Sem microfone', 'Ninguém ouvindo', 'Abra o app no celular ou ligue o microfone.'] : ['Ouvindo', 'Tudo pronto', 'Coloque um disco para tocar perto do celular.']);
   return '<section id="agora"><div>' + vinil() + '</div><div><div class="estado ouve"><i></i>' + t[0] + '</div><div class="nome">' + t[1] + '</div><div class="banda">' + t[2] + '</div></div>' + onda() + '</section>';
 }
@@ -1071,7 +1093,7 @@ function mudou() {
   ed = restaura = null; MUS = {}; certeza = false; achar = ''; testados = {}; fora = aMao = null; paraSom(); desenha(true);
 }
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.body.classList.add('calmo');
-carrega().then(function () { desenha(); ouve(); }).catch(function (e) { $('#tela').innerHTML = nada('O painel não abriu.', h(e.message)); });
+carrega().then(function () { desenha(); ouve(); ouveFone(); }).catch(function (e) { $('#tela').innerHTML = nada('O painel não abriu.', h(e.message)); });
 })();
 </script>
 </body>

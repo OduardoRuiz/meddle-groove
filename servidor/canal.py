@@ -14,7 +14,7 @@ class Canal:
     def __init__(self):
         self.estado = {"tipo": "estado", "estado": "espera", "microfone": False, "musica_id": None}
         self.musica = self.posicao = None
-        self._telas = set()
+        self._telas, self._paineis = set(), set()
         self.irmaos = []      # canais que também recebem letra, capa e tradução novas (servidor/fone.py)
 
     # --- quem publica ---
@@ -64,11 +64,14 @@ class Canal:
     # --- quem assiste ---
     @property
     def telas(self):
-        return len(self._telas)
+        """Quantas mostram a música. O painel aberto só espia, e não conta."""
+        return len(self._telas - self._paineis)
 
-    async def assistir(self, sinal=5.0):
+    async def assistir(self, sinal=5.0, painel=False):
         fila = asyncio.Queue(maxsize=50)
         self._telas.add(fila)
+        if painel:
+            self._paineis.add(fila)
         try:
             for m in [self.musica, self.posicao, self.estado]:
                 if m:
@@ -83,6 +86,7 @@ class Canal:
                 yield m
         finally:
             self._telas.discard(fila)
+            self._paineis.discard(fila)
 
     def fechar(self):
         for fila in list(self._telas):
