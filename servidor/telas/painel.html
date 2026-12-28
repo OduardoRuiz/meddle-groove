@@ -348,7 +348,10 @@ function vinil() {
   for (var r = 38, s = ''; r < 96; r += 5) s += '<circle cx="100" cy="100" r="' + r + '"/>';
   return '<svg class="vinil" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="98" fill="#1F1E1C"/><g fill="none" stroke="#3a3834" stroke-width="1">' + s + '</g><circle cx="100" cy="100" r="31" fill="#43B8AC"/><circle cx="100" cy="100" r="5" fill="#050F14"/></svg>';
 }
-function capa(url) { return url ? '<img src="' + h(url) + '" alt="" loading="lazy">' : vinil(); }
+/* a capa que já apareceu entra junto com a tela; a nova só é buscada quando chega perto */
+var vistas = {};
+document.addEventListener('load', function (e) { if (e.target.tagName === 'IMG') vistas[e.target.getAttribute('src')] = true; }, true);
+function capa(url) { return url ? '<img src="' + h(url) + '" alt="" ' + (vistas[url] ? 'decoding="sync"' : 'loading="lazy"') + '>' : vinil(); }
 function onda() {
   for (var x = 0, d = ''; x <= 2400; x += 8) { var a = 2 * Math.PI * x / 1200; d += (x ? 'L' : 'M') + x + ' ' + (20 + (6 * Math.sin(3 * a) + 4 * Math.sin(7 * a + 1) + 2 * Math.sin(13 * a)) * (.6 + .4 * Math.sin(2 * a))).toFixed(1); }
   return '<svg class="verOnda" viewBox="0 0 2400 40" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '"/></svg>';
@@ -387,7 +390,7 @@ function altera(metodo, caminho, corpo, msg, para) {
   document.querySelectorAll('#tela .botao').forEach(function (b) { b.disabled = true; });
   return api(metodo, caminho, corpo).then(function (j) {
     ed = null; certeza = false;
-    return carrega().then(function () { avisa(typeof msg === 'function' ? msg(j) : msg, j.desfazer); if (para && location.hash !== para) location.hash = para; else desenha(true); return j; });
+    return carrega().then(function () { avisa(typeof msg === 'function' ? msg(j) : msg, j.desfazer); if (para && location.hash !== para) vai(para); else desenha(true); return j; });
   }).catch(function (e) { document.querySelectorAll('#tela .botao').forEach(function (b) { b.disabled = false; }); pintaTempo(); avisa(e.message); });
 }
 var someAviso, desfaz = null;
@@ -951,7 +954,7 @@ var ACOES = {
     altera('POST', '/capa', ed.nova.foto ? { musicas: ids, foto: ed.nova.foto } : { musicas: ids, capa_url: ed.nova.url }, 'Capa trocada.', ids.length > 1 ? '#/disco/' + ed.id : '#/musica/' + ed.id);
   },
   tira: function (b) { ed.v.splice(+b.dataset.n, 1); ed.mudou = true; desenha(); },
-  cancela: function () { var u = '#/musica/' + ed.id; delete MUS[ed.id]; ed = null; location.hash = u; },
+  cancela: function () { var u = '#/musica/' + ed.id; delete MUS[ed.id]; ed = null; vai(u); },
   salvaRev: function () { var s = MUS[ed.id].letra, r = s === 'rascunho', v = ed.v.filter(function (x) { return x.original.trim(); }); salvaLetra(v, r ? 'ok' : s, r ? 'Letra aprovada.' : 'Letra salva.'); },
   salvaTroca: function () {
     if (!ed.lida || ed.lidoDe !== ed.txt) { avisa('Ainda estou lendo a letra. Tente de novo.'); return; }
@@ -1045,13 +1048,20 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target.id === 'acha' && $('[data-ac=naNet]')) $('[data-ac=naNet]').click();
 });
 window.addEventListener('beforeunload', function (e) { if (ed && ed.mudou) { e.preventDefault(); e.returnValue = ''; } });
-window.addEventListener('hashchange', function () {
+/* A troca de tela é toda daqui. Pelo caminho normal do link, o iPhone recarregava a página inteira a cada toque, e ela piscava */
+function vai(u) { if (u !== location.hash) history.pushState(null, '', u); mudou(); }
+document.addEventListener('click', function (e) {
+  var a = e.target.closest('a[href^="#/"]'); if (!a || !D || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault(); vai(a.getAttribute('href'));
+});
+window.addEventListener('popstate', mudou);
+function mudou() {
   if (!D) return;
   if (ed && ed.mudou && location.hash !== ed.rota) {
     if (!confirm('Sair sem salvar? O que você mudou se perde.')) { history.replaceState(null, '', ed.rota); return; }
   } else if (ed && ed.mudou) return;
   ed = null; MUS = {}; certeza = false; achar = ''; testados = {}; fora = aMao = null; paraSom(); desenha(true);
-});
+}
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.body.classList.add('calmo');
 carrega().then(function () { desenha(); ouve(); }).catch(function (e) { $('#tela').innerHTML = nada('O painel não abriu.', h(e.message)); });
 })();
