@@ -8,8 +8,9 @@ function Esperar($pedido, $tipo) { $t = $tarefa.MakeGenericMethod($tipo).Invoke(
 $tipoGerente = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 $tipoMusica = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
 $gerente = Esperar ($tipoGerente::RequestAsync()) $tipoGerente
+$pai = if ($args) { Get-Process -Id $args[0] }           # sem isto, este programa ficaria rodando sozinho depois do ajudante
 $antes = ''; $falou = [DateTime]::MinValue
-while ($true) {
+while (-not $pai -or -not $pai.HasExited) {
   $d = @{ tocando = $false; titulo = '' }; $marca = ''
   try {
     $sessao = $gerente.GetSessions() | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1

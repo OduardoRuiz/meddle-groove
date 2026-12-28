@@ -691,7 +691,7 @@ function desenha() {
   }
   $('#cantoD').textContent = s.fase === 'semsinal' ? 'SYS: OFFLINE' : 'SYS: ACTIVE';
   var temMusica = s.fase === 'grande' || s.fase === 'letra' || s.fase === 'curio';
-  $('#rodape > span').textContent = (temMusica ? L.tv || L.dt ? M.rodape : M.rodape.slice(-1) : []).concat(L.tv || !temMusica || !M.rodape.length ? [fone ? 'Spotify' : 'Analog capture'] : []).join(' · ');
+  $('#rodape > span').textContent = (temMusica ? L.tv || L.dt ? M.rodape : M.rodape.slice(-1) : []).concat(L.tv || !temMusica || (L.dt && !M.rodape.length) ? [fone ? 'Spotify' : 'Analog capture'] : []).join(' · ');
   /* em pé, com os quatro botões, só cabe a duração */
   if (L.tv) lugarFone(); else lugarOuvir();
 

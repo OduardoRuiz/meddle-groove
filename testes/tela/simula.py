@@ -1,6 +1,6 @@
 """Mostra as telas sem música tocando: python testes/tela/simula.py [banco] e abra http://127.0.0.1:8771
 O caminho é o de verdade (Canal e página). O banco é uma cópia na memória. Muda-se de cena por /cena?..., por exemplo:
-  /cena?musica=12&em=30      música do banco, no segundo 30        &trad=1 ou metade   inventa tradução   &curios=3   &capa=0
+  /cena?musica=12&em=30      música do banco, no segundo 30        &trad=1 ou metade   inventa tradução   &curios=3   &capa=0   &duracao=0
   /cena?musica=12&letra=rascunho|sem_tempo|nenhuma                  /cena?estado=espera|ouvindo|procurando|desconhecida   &mic=0
   /cena?mover=1&em=80        só muda o ponto da música          &onde=fone         a cena vai para o modo fone"""
 import asyncio
@@ -124,6 +124,8 @@ def main():
                                       "fonte": f"Fonte {i + 1}", "link": None} for i in range(int(q["curios"]))]
             if q.get("capa") == "0":
                 m["capa"] = None
+            if q.get("duracao") == "0":
+                m["duracao"] = None
             if canal.musica and canal.musica["id"] == m["id"] and "corrige" in q:
                 canal.atualizar_musica(m)
             else:

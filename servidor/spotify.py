@@ -17,7 +17,7 @@ DE_NOVO = 10      # segundos antes de chamar de novo o PowerShell que parou
 def chamada():
     """O comando que conta o que toca, ou None fora do Windows."""
     programa = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    return [str(programa), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT)] if sys.platform == "win32" and programa.is_file() else None
+    return [str(programa), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), str(os.getpid())] if sys.platform == "win32" and programa.is_file() else None
 
 
 class Spotify:
