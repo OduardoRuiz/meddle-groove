@@ -92,7 +92,7 @@ class Busca:
             return None
         t = asyncio.create_task(self._buscar(musica_id, capa, letra))
         self._em_curso[musica_id] = t
-        t.add_done_callback(lambda _: self._em_curso.pop(musica_id, None))
+        t.add_done_callback(lambda _: self._em_curso.get(musica_id) is t and self._em_curso.pop(musica_id))
         return t
 
     async def _buscar(self, musica_id, capa, letra):
@@ -159,8 +159,8 @@ class Busca:
             return json.loads(dados)
 
     def desistir(self, musica_id):
-        """A música foi apagada: o que estava a caminho não deve gravar mais nada."""
-        if t := self._em_curso.get(musica_id):
+        """A música foi apagada ou mudou de nome: o que estava a caminho não deve gravar mais nada, e já se pode pedir de novo."""
+        if t := self._em_curso.pop(musica_id, None):
             t.cancel()
 
     async def letra_de(self, titulo, artista):

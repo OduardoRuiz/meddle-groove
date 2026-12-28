@@ -65,7 +65,7 @@ async def testar(nome, servicos, busca=None, descobridor=None, fila=None):
         return False, "Em pausa, volta sozinho" if estado == "pausa" else "Não respondeu"
     if nome == "letra":
         s = descobridor.saude() if descobridor else None
-        return (True, "Pronto") if s and s["estado"] == "ok" else (False, "Falhou na última vez" if s and s["estado"] == "falha" else "Não instalado")
+        return (True, "Pronto") if s and s["estado"] == "ok" else (False, {"falha": "Falhou na última vez", "pausa": "O PC do Gemini está desligado"}.get(s and s["estado"], "Não instalado"))
     if nome in ("traducao", "curiosidades"):
         return (True, "PC ligado") if fila and fila.saude()["ligado"] else (False, "O PC do Gemini está desligado")
     if nome in ("lrclib", "itunes"):

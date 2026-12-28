@@ -234,10 +234,16 @@ class Banco:
             self.c.execute("DELETE FROM impressao WHERE id = ?", (impressao,))
         return foto
 
+    def _sem_apagadas(self, s):
+        """A música que tocou antes desta pode ter sido apagada depois da foto."""
+        return {**s, "anterior_id": s["anterior_id"] if self.musica(s["anterior_id"]) else None}
+
     def devolver(self, foto):
         with self.c:
             for tabela, linhas in foto:
                 for r in linhas:
+                    if tabela == "sem_nome":
+                        r = self._sem_apagadas(r)
                     if tabela == "anterior":
                         self.c.execute("UPDATE sem_nome SET anterior_id = ? WHERE id = ?", (r["anterior_id"], r["id"]))
                     else:
@@ -246,6 +252,7 @@ class Banco:
     def tirar_nome(self, foto, musica_id):
         """Desfaz dar_nome(): a foto é de fotografar_sem_nome(). A música criada só para isso some, se ninguém mais a usa."""
         impressoes, (_, [s]), (_, vezes) = foto
+        s = self._sem_apagadas(s)
         with self.c:
             for r in impressoes[1]:
                 self.c.execute(f"INSERT INTO impressao ({', '.join(r)}) VALUES ({', '.join('?' * len(r))}) "

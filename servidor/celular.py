@@ -56,6 +56,8 @@ class Celular:
             raise web.HTTPBadRequest() from None
         if inicio < 0:
             raise web.HTTPBadRequest()
+        if pedido.transport is None:              # desistiu antes de ser atendido: não derruba quem está mandando
+            raise web.HTTPBadRequest()
         await self.fechar()                       # vale a ligação mais nova: a velha pode ter ficado presa
         self._ligacao = minha = pedido.transport
         pular, resto = self._comecar(sessao, inicio) * 2, b""

@@ -102,6 +102,8 @@ class Ouvido:
             return None, 0.0
         n = self._total - self._guardadas     # número da primeira amostra guardada
         a, b = max(n, round((de - self._zero) * TAXA)), min(self._total, round((ate - self._zero) * TAXA))
+        if a >= b:
+            return None, 0.0
         pedacos = []
         for bloco in self._blocos:
             if n + len(bloco) > a and n < b:
@@ -130,11 +132,15 @@ class Microfone:
                 pass  # o servidor está desligando
 
         fluxo = sounddevice.InputStream(samplerate=TAXA, blocksize=BLOCO, channels=1, dtype="float32", device=self.nome or None, callback=chegou)
-        fluxo.start()
+        try:
+            fluxo.start()
+        except Exception:
+            fluxo.close()
+            raise
         return fluxo
 
     def _recebe(self, bloco, hora):
-        self._ultimo = time.time()
+        self._ultimo = time.monotonic()
         self.ligado = True
         if not self.calado():
             self.ouvido.receber(bloco, hora)
@@ -144,9 +150,9 @@ class Microfone:
         while True:
             fluxo = None
             try:
-                self._ultimo = time.time()
+                self._ultimo = time.monotonic()        # o relógio de parede pode ser acertado pela internet no meio
                 fluxo = self._abrir()
-                while time.time() - self._ultimo < 5:
+                while time.monotonic() - self._ultimo < 5:
                     await asyncio.sleep(1)
                     avisado = avisado and not self.ligado
                 raise OSError("o microfone parou de mandar som")
@@ -158,7 +164,9 @@ class Microfone:
                     avisado = True
             finally:
                 self.ligado = False
-                if fluxo:
-                    fluxo.abort()
-                    fluxo.close()
+                for soltar in (fluxo.abort, fluxo.close) if fluxo else ():
+                    try:
+                        soltar()
+                    except Exception as erro:          # microfone arrancado: não pode impedir a próxima tentativa
+                        log.debug("ao soltar o microfone: %r", erro)
             await asyncio.sleep(10)

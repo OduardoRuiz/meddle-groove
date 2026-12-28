@@ -68,9 +68,19 @@ class Copias:
         achadas = []
         for a in self.pasta.iterdir():
             if n := NOME.fullmatch(a.name):
-                achadas.append({"nome": a.name, "tipo": n[2], "em": datetime.strptime(n[1], "%Y-%m-%d_%H-%M-%S").timestamp(), "tamanho": a.stat().st_size,
-                                "em_dois": bool(self.outra) and (self.outra / a.name).is_file()})
+                try:
+                    tamanho = a.stat().st_size
+                except FileNotFoundError:          # a poda, em outra linha de execução, acabou de tirar
+                    continue
+                achadas.append({"nome": a.name, "tipo": n[2], "em": datetime.strptime(n[1], "%Y-%m-%d_%H-%M-%S").timestamp(), "tamanho": tamanho,
+                                "em_dois": self._esta_la(a.name)})
         return sorted(achadas, key=lambda c: -c["em"])
+
+    def _esta_la(self, nome):
+        try:
+            return bool(self.outra) and (self.outra / nome).is_file()
+        except OSError:            # o segundo lugar está fora do ar
+            return False
 
     def saude(self):
         return {"copias": self.lista(), "erro": self.erro, "erro_outra": self.erro_outra, "outra_pasta": bool(self.outra), "restaurada": self.restaurada}
@@ -110,8 +120,12 @@ class Copias:
             try:
                 self.outra.mkdir(parents=True, exist_ok=True)
                 for c in self._faltam_la():
-                    shutil.copy2(self.pasta / c["nome"], self.outra / f"{c['nome']}.parcial")
-                    os.replace(self.outra / f"{c['nome']}.parcial", self.outra / c["nome"])
+                    parcial = self.outra / f"{c['nome']}.parcial"
+                    try:
+                        shutil.copy2(self.pasta / c["nome"], parcial)
+                        os.replace(parcial, self.outra / c["nome"])
+                    finally:
+                        parcial.unlink(missing_ok=True)
                 for tipo in GUARDAR:
                     self._podar(self.outra, tipo)
                 self.erro_outra = ""
@@ -244,9 +258,12 @@ class Copias:
         destino = self.dados / nome
         destino.parent.mkdir(parents=True, exist_ok=True)
         parcial = destino.with_name(destino.name + ".parcial")
-        with z.open(nome) as de, open(parcial, "wb") as para:
-            shutil.copyfileobj(de, para)
-        os.replace(parcial, destino)
+        try:
+            with z.open(nome) as de, open(parcial, "wb") as para:
+                shutil.copyfileobj(de, para)
+            os.replace(parcial, destino)
+        finally:
+            parcial.unlink(missing_ok=True)
 
     def _seguir_contagem(self, novo, sons):
         """Os ids novos continuam de onde estavam. Voltar a contagem daria a uma música nova o id de um som que o Olaf já conhece como outra.

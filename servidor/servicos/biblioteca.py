@@ -19,6 +19,7 @@ def achar_programa(pasta):
     return caminho if caminho.is_file() else None
 
 
+DEMAIS = 900    # segundos. O normal é menos de um minuto: travado, seguraria o backup e todo o aprendizado
 SOBRA = 10      # segundos além da duração conhecida que ainda podem ser da música
 
 
@@ -66,6 +67,7 @@ class Biblioteca:
                 ponto, dura = i["inicio"] + i["velocidade"] * posicao, self.banco.musica(i["musica_id"])["duracao"]
                 if dura and not 0 <= ponto + len(som.amostras) / som.taxa / 2 <= dura + SOBRA:
                     continue           # o som aprendido vai além da música: este pedaço é da faixa emendada nela
+                self.pista = None          # o descobridor também pergunta aqui, e pode ter deixado a dele
                 return Resultado(self.nome, ponto, i["velocidade"] * velocidade, musica_id=i["musica_id"], impressao=id_)
             if i and pista is None:
                 pista = (id_, posicao, velocidade)
@@ -74,7 +76,7 @@ class Biblioteca:
 
     async def guardar(self, impressao_id, amostras):
         async with self.escrevendo:
-            await self._rodar("guardar", impressao_id, amostras, com_calma=True)
+            await asyncio.wait_for(self._rodar("guardar", impressao_id, amostras, com_calma=True), DEMAIS)
 
     def tamanho(self):
         arquivo = self.pasta / "data.mdb"

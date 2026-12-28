@@ -255,6 +255,11 @@ class Descobridor:
             log.warning("música sem nome %d: %r", id_, erro)
             self.banco.mudar_sem_nome(id_, falhas=s["falhas"] + 1, proxima=self.relogio() + 600 * 2 ** s["falhas"])
             if s["falhas"] + 1 >= FALHAS:
+                try:
+                    if s["trecho"] is None:            # o som inteiro vai sair: o dono precisa de algo para ouvir
+                        await self._transcrever(id_, await asyncio.to_thread(ler, self.pasta / s["som"]), ouvir=False)
+                except Exception as outro:
+                    log.warning("sem trecho da música sem nome %d: %r", id_, outro)
                 self._deixar_para_o_dono(id_, dict(motivo="a procura falhou várias vezes"))
 
     async def _descobrir(self, id_):
@@ -263,6 +268,9 @@ class Descobridor:
         if not s["som"] or not caminho.is_file():
             self._deixar_para_o_dono(id_, dict(motivo="o som guardado não existe mais"))
             return
+        so_falta_ouvir = s["impressao_id"] is not None and not s["falta_shazam"] and s["trecho"] is None and self.chaves.ligado("letra")
+        if so_falta_ouvir and hasattr(self.transcritor, "exigir"):
+            self.transcritor.exigir()
         som = await asyncio.to_thread(ler, caminho)
         if s["impressao_id"] is None:
             if await self._ja_tocou(id_, som):
@@ -308,13 +316,16 @@ class Descobridor:
             if len(inicios) < 2:
                 continue
             if tipo == "sem_nome":      # tamanhos bem diferentes: uma delas pode ser duas faixas emendadas
-                a, b = len(som) / TAXA, self.banco.sem_nome(qual)["tocou"]
+                if not (outra := self.banco.sem_nome(qual)):       # ganhou nome durante as escutas
+                    continue
+                a, b = len(som) / TAXA, outra["tocou"]
                 if min(a, b) < 0.7 * max(a, b):
                     continue
             if tipo == "musica":
                 self._batizar(id_, qual, sorted(inicios)[len(inicios) // 2], "biblioteca")
             else:
-                s = self.banco.sem_nome(id_)
+                if not (s := self.banco.sem_nome(id_)):
+                    return True
                 self.banco.juntar_sem_nome(id_, qual)
                 self._apagar(s["som"])
                 log.info("a música sem nome %d tocou de novo", qual)
@@ -353,6 +364,8 @@ class Descobridor:
             comecos.append(int(parte * max(0, len(som) - n)))
         partes = None
         if self.transcritor and ouvir:
+            if hasattr(self.transcritor, "exigir"):
+                self.transcritor.exigir()
             arquivos = [self.pasta / f"{id_}-{k}.pedaco.wav" for k in range(len(comecos))]
             try:
                 for a, i in zip(arquivos, comecos):

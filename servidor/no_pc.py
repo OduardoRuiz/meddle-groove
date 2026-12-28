@@ -19,9 +19,13 @@ class NoPC:
         """O PC está desligado: não é defeito, volta sozinho."""
         return not self.fila.ligado()
 
-    async def _pedir(self, servico, dados):
+    def exigir(self):
+        """Antes de preparar o som: com o PC desligado, seria trabalho e gasto do cartão à toa, a cada 5 minutos."""
         if self.esperando:
             raise Adiar(SEM_PC)
+
+    async def _pedir(self, servico, dados):
+        self.exigir()
         try:
             return await self.fila.pedir_ao_pc(servico, dados, DEMORA[servico])
         except TimeoutError:
@@ -30,6 +34,7 @@ class NoPC:
 
 class Transcritor(NoPC):
     async def transcrever(self, arquivos):
+        self.exigir()
         r = await self._pedir(OUVIR, {"sons": [base64.b64encode(a.read_bytes()).decode() for a in arquivos]})
         if len(r) != len(arquivos):
             raise OSError("o PC não devolveu todos os pedaços")

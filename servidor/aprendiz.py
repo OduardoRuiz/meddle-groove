@@ -40,6 +40,7 @@ class Aprendiz:
             except Exception as erro:
                 log.warning("não aprendi a música %s: %r", trecho.musica_id, erro)
             finally:
+                trecho.amostras = None      # são até 19 MB, e a escuta ainda guarda o trecho
                 self.fila.task_done()
 
     async def _aprender(self, t):
@@ -53,16 +54,16 @@ class Aprendiz:
             n, m = (round((p - t.posicao) / t.velocidade * TAXA) for p in (a, b))
             som = t.amostras[n:m]
             id_ = self.banco.criar_impressao(len(som) / TAXA, t.musica_id, t.posicao + n / TAXA * t.velocidade, t.velocidade, pronta=False)
+            t.feitas.append(id_)               # já: se for recusada durante a gravação, a linha sai com a música
             try:
                 await self.biblioteca.guardar(id_, som)
             except BaseException:
                 self.banco.descartar_impressao(id_)
                 raise
-            if not t.vale:                                   # recusada enquanto o som era gravado
+            if not t.vale or self.banco.musica(t.musica_id) is None:      # recusada ou apagada enquanto o som era gravado
                 self.banco.descartar_impressao(id_)
                 return
             self.banco.impressao_pronta(id_)
-            t.feitas.append(id_)
             if t.refazer and (n := self.banco.trocar_impressoes(t.musica_id, id_, a, b)):
                 log.info("%d impressões antigas de %s não serviam e saíram", n, self.banco.musica(t.musica_id)["titulo"])
             log.info("aprendi: %s, de %.0f a %.0f s", self.banco.musica(t.musica_id)["titulo"], a, b)

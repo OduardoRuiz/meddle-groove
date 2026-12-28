@@ -17,6 +17,7 @@ from .versos import codigo
 log = logging.getLogger(__name__)
 TRADUCAO, CURIOSIDADES = "tradução", "curiosidades"
 COTA = "/ajudante/cota"
+VIVO = "/ajudante/vivo"
 COTA_VELHA = 1800    # segundos: depois disso, o número já não diz nada
 ESPERA = 25          # segundos que a ligação do ajudante fica aberta quando não há nada para fazer
 COM_ELE = 400        # segundos para o ajudante responder. Depois disso, a música volta para a fila
@@ -41,7 +42,7 @@ class Fila:
 
     def rotas(self):
         return [web.get("/ajudante/traducao", self.entregar), web.get("/ajudante/pedido", self.entregar), web.get("/ajudante/descobrir", self.entregar_descoberta), web.post("/ajudante/resposta", self.receber),
-                web.post(COTA, self.receber_cota)]
+                web.post(COTA, self.receber_cota), web.post(VIVO, self.vivo)]
 
     def ligado(self):
         return self.relogio() - self._visto < ESPERA * 2
@@ -113,6 +114,11 @@ class Fila:
             p["volta"].set_exception(OSError(f"no PC: {str(d['erro'])[:200]}")) if "erro" in d else p["volta"].set_result(d["achado"])
             return 1
         return 0
+
+    async def vivo(self, pedido):
+        """Com todos os canais ocupados, é por aqui que se sabe que o PC continua ligado."""
+        await self._porta(pedido)
+        return self._responder(pedido)
 
     async def receber_cota(self, pedido):
         """Quanto resta do agy, para a tela de Saúde. resta: de 0 a 1. volta: hora em que a cota se renova."""

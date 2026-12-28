@@ -20,7 +20,7 @@ import aiohttp
 from . import assinatura, config
 from .curioso import abrir_todas, curiosidades
 from .descobridor import Pesquisa, Transcritor, rodar_programa
-from .fila import COTA, CURIOSIDADES, ESPERA, TRADUCAO
+from .fila import COTA, CURIOSIDADES, ESPERA, TRADUCAO, VIVO
 from .no_pc import OUVIR, PROCURAR
 from .tradutor import REGRAS
 
@@ -92,7 +92,7 @@ class Ajudante:
     def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas, cota=None, transcritor=None):
         """cota: função que devolve o que ler_cota devolve."""
         self.servidor, self.chave, self.rodar, self.registro, self.pausa = servidor.rstrip("/"), chave, rodar, registro, pausa
-        self.abrir, self.cota, self.transcritor, self._erros, self._ligado = abrir, cota, transcritor, 0, None
+        self.abrir, self.cota, self.transcritor, self._ligado = abrir, cota, transcritor, None
 
     def _situacao(self, ligado, motivo=""):
         if ligado != self._ligado:
@@ -138,10 +138,10 @@ class Ajudante:
             return await self.transcritor.transcrever(arquivos)
 
     async def uma(self, sessao, caminho=CAMINHOS[-1]):
-        """Espera um pedido e responde. Devolve se correu bem."""
+        """Espera um pedido e responde. Devolve se correu bem, ou None se não havia nada para fazer."""
         try:
             if not (d := await self._falar(sessao, "GET", caminho, espera=ESPERA + 15)):
-                return True
+                return None
             descoberta = "pedido" in d
             titulo, dono = ("sem nome", {"pedido": d["pedido"]}) if descoberta else (d["nomes"]["titulo"], {"musica": d["musica"]})
             try:
@@ -170,16 +170,27 @@ class Ajudante:
                 await self.mandar_cota(sessao)
                 await asyncio.sleep(VER_COTA)
 
-        async def um(sessao, caminho):
+        async def vivo(sessao):
+            """Todos os canais podem estar ocupados por minutos, e o servidor acharia que este PC desligou."""
             while True:
-                if await self.uma(sessao, caminho):
-                    self._erros = 0
-                else:
-                    self._erros += 1
+                try:
+                    await self._falar(sessao, "POST", VIVO, {})
+                except Exception:
+                    pass                  # os canais já avisam que a ligação caiu
+                await asyncio.sleep(ESPERA)
+
+        async def um(sessao, caminho):
+            erros = 0                     # de cada canal: um que vai bem não apaga os erros do outro
+            while True:
+                bem = await self.uma(sessao, caminho)
+                if bem:
+                    erros = 0
+                elif bem is False:
+                    erros += bool(self._ligado)
                     # servidor fora do ar não gasta cota: basta tentar de tempo em tempo
-                    await asyncio.sleep(min(self.pausa * 2 ** min(self._erros - 1, 10), PAUSA_MAXIMA) if self._ligado else self.pausa)
+                    await asyncio.sleep(min(self.pausa * 2 ** min(erros - 1, 10), PAUSA_MAXIMA) if self._ligado else self.pausa)
         async with aiohttp.ClientSession() as sessao:
-            await asyncio.gather(ver_cota(sessao), *(um(sessao, c) for c in CAMINHOS))
+            await asyncio.gather(ver_cota(sessao), vivo(sessao), *(um(sessao, c) for c in CAMINHOS))
 
 
 def main():

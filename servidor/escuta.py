@@ -64,6 +64,10 @@ class Escuta:
         self._perdidas = self._nao_sei = 0
         self._salto = None
 
+    def _agora(self):
+        """A hora do som. O celular pode ter acabado de religar, e aí vale a última que se viu."""
+        return self.ouvido.agora or self._visto or 0.0
+
     # --- som e silêncio ---
     @property
     def volume_minimo(self):
@@ -101,7 +105,7 @@ class Escuta:
             self._fechar_misterio(self._visto or 0.0)
             self._som_desde, self._calado_desde, novo = None, None, min(1.0, len(self.ouvido.ultimos(1).amostras) / TAXA)
         som = self.ouvido.ultimos(round(novo * TAXA / BLOCO) * BLOCO / TAXA) if novo >= 0.1 else None
-        self._visto = agora if som else self._visto
+        visto, self._visto = self._visto, agora if som else self._visto
         for i in range(0, len(som.amostras) if som else 0, BLOCO):
             hora = som.comeco + i / TAXA
             if volume(som.amostras[i:i + BLOCO]) < self.volume_minimo:
@@ -109,18 +113,19 @@ class Escuta:
                 continue
             if self._som_desde is None or (self._calado_desde is not None and hora - self._calado_desde >= PAUSA):
                 self._pausa_no_misterio(self._calado_desde, hora)
+                parou = self._calado_desde if self._calado_desde is not None else min(visto or hora, hora)     # sem silêncio antes: houve falha no som
                 self._som_desde = hora       # faixa nova, ou a mesma depois de uma parada
                 self._proxima = 0.0
                 self._nao_sei = self._insistiu = 0
-                if self._recem_avisada(self._calado_desde or hora) and hora - self._calado_desde >= PAUSA_MISTERIO:
+                if self._recem_avisada(parou) and hora - parou >= PAUSA_MISTERIO:
                     self._recomecar(hora)             # o som de antes não era ela: a música começa aqui
-                elif self.tocando and self.tocando["dono"] and hora - self._calado_desde < PAUSA_MISTERIO:
+                elif self.tocando and self.tocando["dono"] and hora - parou < PAUSA_MISTERIO:
                     self.tocando["pausa"] = None      # parada no meio da música, que só o dono sabe qual é
                 elif self.tocando:
                     if self.tocando["dono"]:          # acabou: o que foi ouvido até a pausa ainda é dela
                         self.tocando["dono"] = False
-                        self.tocando["pausa"] = self._calado_desde
-                        self._marcar(self._calado_desde - JANELA)
+                        self.tocando["pausa"] = parou
+                        self._marcar(parou - JANELA)
                     self._perdidas = PERDEU - 1   # pode ser outra faixa: basta um "não sei" para tirar a letra da tela
             self._calado_desde = None
             if not self.tocando and self._misterio is None:
@@ -211,13 +216,16 @@ class Escuta:
                 antes, self._salto = self._salto, marca
                 if antes is None or abs(antes[1] + (som.comeco - antes[0]) * antes[2] - r.posicao) > SALTO:
                     return
-                acabou = self._fechar_trecho(antes[0] - antes[1] / antes[2])
-                t.update(marcas=[antes], desde=acabou)
+                zero, ultima = antes[0] - antes[1] / antes[2], t["marcas"][-1][0]
+                acabou = self._fechar_trecho(zero)
+                # se a música recomeçou, o som desde o começo é dela. Se pulou para o meio, só se sabe que já tinha pulado na primeira escuta
+                t.update(marcas=[antes], desde=acabou if zero > ultima else max(acabou, antes[0]))
             self._salto, t["pausa"] = None, None
             t["falhas"] += falhou
             if r.musica_id:
                 t["refazer"], t["serve"] = False, True      # a biblioteca conhece: o que foi aprendido antes presta
-            t["marcas"].append(marca)
+            if som.comeco > t["marcas"][-1][0]:
+                t["marcas"].append(marca)
             if som.comeco - max(t["desde"], t["marcas"][0][0]) > TRECHO_MAXIMO:
                 self._fechar_trecho()
                 t.update(marcas=[marca], desde=som.comeco)
@@ -274,7 +282,7 @@ class Escuta:
         if not t or t["id"] != id_:
             return False
         recusadas = t["recusadas"] + [self.banco.recusar(id_)]
-        impressoes, agora = set(t["impressoes"]), self.ouvido.agora
+        impressoes, agora = set(t["impressoes"]), self._agora()
         for trecho in t["trechos"]:
             trecho.vale = False
             impressoes.update(trecho.feitas)
@@ -319,6 +327,7 @@ class Escuta:
         self.tocando = dict(id=id_, marcas=[(comecou, 0.0, 1.0)], desde=comecou, pausa=None, dono=True, refazer=True, falhas=0, serve=False,
                             comecou=comecou, nova=False, impressoes=set(), vezes=[], trechos=[], recusadas=[],
                             historico=self.banco.tocou(id_, comecou, 0, "dono"))
+        self._proxima = max(self._proxima, comecou + JANELA)      # antes disso, a pergunta ainda levaria o som da música anterior
         m = self.banco.mensagem_musica(id_)
         self.canal.tocar(m, 0.0, comecou, 1.0, self.banco.musica(id_)["ajuste"])
         log.info("o dono disse: %s, %s", m["titulo"], m["artista"])
@@ -381,7 +390,7 @@ class Escuta:
             previsto = t["marcas"][-1][0] + (duracao - t["marcas"][-1][1]) / t["marcas"][-1][2] if duracao else 0.0
             self._anterior = (t["id"], fim)
             if estado == "procurando":       # o que vem agora é de outra música
-                self._comecar_misterio(max(fim, self._som_desde or fim) if pausa else previsto if fim < previsto < self.ouvido.agora else fim)
+                self._comecar_misterio(max(fim, self._som_desde or fim) if pausa else previsto if fim < previsto < self._agora() else fim)
                 self._misterio["perguntas"] = int(not certo)
                 self._misterio["shazam"] = "shazam" in self.servicos.nao_sabem
         self._esquecer()
@@ -434,10 +443,11 @@ class Escuta:
             return 0.0
         t, marcas = self.tocando, self.tocando["marcas"]
         if t["dono"]:
-            self._marcar((t["pausa"] or seguinte or self.ouvido.agora) - JANELA)
+            self._marcar((t["pausa"] or seguinte or self._agora()) - JANELA)
         (hora1, pos1, vel), (hora2, pos2, _) = marcas[0], marcas[-1]
-        if len(marcas) > 1:
-            vel = (pos2 - pos1) / (hora2 - hora1)      # a média do trecho é mais certa que cada medida
+        if hora2 > hora1:
+            media = (pos2 - pos1) / (hora2 - hora1)    # a média do trecho é mais certa que cada medida
+            vel = media if 0.8 < media < 1.25 else vel      # duas medidas quase juntas podem dar um absurdo, até zero
         comeco = hora1 - pos1 / vel
         fins = [t["pausa"]] if t["pausa"] else []
         if seguinte and seguinte > hora2:

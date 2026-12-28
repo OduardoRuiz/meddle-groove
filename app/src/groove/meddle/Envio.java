@@ -16,7 +16,7 @@ import java.util.UUID;
  */
 public final class Envio implements Runnable {
     public static final int TAXA = 16000;
-    private static final int GUARDA = TAXA * 2 * 30, REPETE = TAXA * 2 * 20, PEDACO = TAXA / 10 * 2;
+    private static final int GUARDA = TAXA * 2 * 30, REPETE = TAXA * 2 * 20, PEDACO = TAXA / 10 * 2, FOLGA = TAXA * 2 * 2;     // folga: 2 s para a ligação se abrir sem o som mais velho sumir
     private static final long PRESO = 5000;
 
     private final String servidor, sessao = UUID.randomUUID().toString();
@@ -84,6 +84,7 @@ public final class Envio implements Runnable {
     private void enviar() throws IOException, InterruptedException {
         Socket s = new Socket();
         synchronized (this) {
+            while (!parado && juntados < PEDACO) wait();     // microfone ocupado: sem som, não troca a sessão no servidor
             if (parado) return;
             ligacao = s;
         }
@@ -93,7 +94,7 @@ public final class Envio implements Runnable {
         OutputStream saida = s.getOutputStream();
         long posicao;
         synchronized (this) {
-            posicao = Math.max(0, Math.max(enviados - REPETE, juntados - GUARDA + PEDACO));
+            posicao = Math.max(0, Math.max(enviados - REPETE, juntados - GUARDA + FOLGA));
         }
         escrever(saida, ("POST /som?sessao=" + sessao + "&inicio=" + posicao / 2 + " HTTP/1.1\r\nHost: " + servidor + ":" + porta
                 + "\r\nX-Meddle-Groove: 1\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n")

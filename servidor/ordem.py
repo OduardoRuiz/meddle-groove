@@ -107,11 +107,10 @@ def descobrir(ordem, toques):
                 duvidas.add(id_)
             destino.setdefault(id_, *ditas) if len(ditas) == 1 else None
 
-    conhecidas = [n for n, t in enumerate(toques) if t.chave in onde]
     limites = [n for n, t in enumerate(toques) if t.chave]        # uma de fora da playlist interrompe a sequência
-    for n in conhecidas:
-        depois = next((x for x in limites if x > n), len(toques))
-        antes = next((x for x in reversed(limites) if x < n), -1)
+    for antes, n, depois in zip([-1, *limites], limites, [*limites[1:], len(toques)]):
+        if toques[n].chave not in onde:
+            continue
         if meio := toques[n + 1:depois][:MAIOR_FILA + 1]:
             if depois < len(toques) and toques[depois].chave in onde and len(meio) <= MAIOR_FILA:
                 anotar(certos, duvidas, [_andar(ordem, i, toques[n], meio, (j, toques[depois].inicio))

@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import re
+import sqlite3
 import time
 from pathlib import Path
 
@@ -75,6 +76,7 @@ class Painel:
         self.dados, self.prazo = Path(pasta_dados), desfazer
         self.senha = Senha(self.dados / "senha-do-painel.json")
         self._desfazer, self._numero, self._lote, self._tarefas = {}, itertools.count(1), itertools.count(1), set()
+        self._entrando = asyncio.Lock()
         self._varrer()
 
     def _varrer(self):
@@ -102,26 +104,32 @@ class Painel:
             return web.json_response({"erro": "O arquivo é grande demais."}, status=413)
         except Recusa as r:
             return web.json_response({"erro": str(r)}, status=r.codigo)
+        except sqlite3.IntegrityError as erro:            # desfazer uma ação que dependia de algo já apagado
+            log.warning("não deu para desfazer em %s: %r", pedido.path, erro)
+            return web.json_response({"erro": "Algo mudou depois disso, e não dá mais para fazer."}, status=409)
         except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, KeyError, TypeError, ValueError) as erro:
             log.warning("pedido estranho em %s: %r", pedido.path, erro)
             return web.json_response({"erro": "Não entendi o pedido."}, status=400)
 
     async def entrar(self, pedido):
-        d = await pedido.json()
-        senha = d["senha"]
+        senha = (await pedido.json())["senha"]
+        async with self._entrando:         # uma de cada vez: senão, muitas juntas passariam antes de os erros contarem
+            await self._conferir_senha(senha, pedido.remote)
+        r = web.json_response({"ok": True})
+        r.set_cookie("painel", self.senha.abrir(), max_age=7 * 24 * 3600, httponly=True, samesite="Strict", path="/painel")
+        return r
+
+    async def _conferir_senha(self, senha, de_onde):
         if falta := self.senha.falta_esperar():
             raise Recusa(f"Muitas tentativas. Espere {falta} segundos.", 429)
         if not self.senha.existe:
-            if pedido.remote not in ("127.0.0.1", "::1"):      # senão, o primeiro da rede a chegar escolheria a senha
+            if de_onde not in ("127.0.0.1", "::1"):      # senão, o primeiro da rede a chegar escolheria a senha
                 raise Recusa("Crie a senha no aparelho em que o servidor está ligado.", 403)
             if len(senha) < MINIMO:
                 raise Recusa(f"Use pelo menos {MINIMO} letras ou números.")
             await asyncio.to_thread(self.senha.criar, senha)
         elif not await asyncio.to_thread(self.senha.confere, senha):
             raise Recusa("Senha errada.", 403)
-        r = web.json_response({"ok": True})
-        r.set_cookie("painel", self.senha.abrir(), max_age=7 * 24 * 3600, httponly=True, samesite="Strict", path="/painel")
-        return r
 
     async def sair(self, pedido):
         self.senha.sair(pedido.cookies.get("painel"))
@@ -229,14 +237,23 @@ class Painel:
         d = await pedido.json()
         m = self._musica(pedido)
         novo = _texto(d, "titulo", True), _texto(d, "artista", True), _texto(d, "disco"), _ano(d)
+        foto = self.banco.fotografar_letra(m["id"])
+        if self.busca:
+            self.busca.desistir(m["id"])           # a que está a caminho é a do nome antigo
         self.banco.corrigir_nome(m["id"], *novo)
         self._avisar(m["id"])
         self._procurar_o_que_falta(m["id"])
 
         def volta():
+            if self.busca:
+                self.busca.desistir(m["id"])
+            agora = self.banco.musica(m["id"])
+            if agora and m["letra"] == "sem_letra" and agora["letra_origem"] == "auto":
+                self.banco.devolver_letra(m["id"], foto)         # a que chegou nesse meio tempo é a do nome desfeito
             with self.banco.c:
-                self.banco.c.execute("UPDATE musica SET titulo = ?, artista = ?, disco = ?, ano = ?, nome_origem = ?, curiosidades = ?, curiosidades_em = ? WHERE id = ?",
-                                     (m["titulo"], m["artista"], m["disco"], m["ano"], m["nome_origem"], m["curiosidades"], m["curiosidades_em"], m["id"]))
+                self.banco.c.execute("UPDATE musica SET titulo = ?, artista = ?, disco = ?, ano = ?, nome_origem = ?, curiosidades = ?, curiosidades_em = ?, "
+                                     "letra_buscada_em = ? WHERE id = ?",
+                                     (m["titulo"], m["artista"], m["disco"], m["ano"], m["nome_origem"], m["curiosidades"], m["curiosidades_em"], m["letra_buscada_em"], m["id"]))
             self._avisar(m["id"])
         return web.json_response({"desfazer": self._pode_desfazer(volta)})
 
@@ -521,9 +538,19 @@ class Painel:
         d = await pedido.json()
         m = self._musica(pedido)
         self._confere_versao(m, d)
-        foto = self.banco.fotografar_letra(m["id"])
+        antes = {v["numero"]: v for v in self.banco.versos(m["id"])}
         self.banco.traduzir_a_mao(m["id"], {int(n): _texto({"t": t}, "t", maximo=TEXTO_MAXIMO) or "" for n, t in d["traducoes"].items()})
-        return self._letra_salva(m["id"], foto)
+        mudaram = [(m["id"], v["numero"], v["original"], a["traducao"], a["traducao_origem"], v["traducao"])
+                   for v in self.banco.versos(m["id"]) for a in [antes[v["numero"]]] if v["traducao"] != a["traducao"]]
+        self._avisar(m["id"])
+        return web.json_response({"desfazer": self._pode_desfazer(lambda: self._destraduzir(mudaram))})
+
+    def _destraduzir(self, mudaram):
+        """mudaram: (música, verso, original, tradução de antes, origem de antes, a que foi posta). Só mexe no que ainda está como foi posto."""
+        with self.banco.c:
+            self.banco.c.executemany("UPDATE verso SET traducao = ?4, traducao_origem = ?5 WHERE musica_id = ?1 AND numero = ?2 AND original = ?3 AND traducao IS ?6", mudaram)
+        for i in {x[0] for x in mudaram}:
+            self._avisar(i)
 
     async def pedido_md(self, _):
         lote = f"{time.strftime('%Y-%m-%d')}-{next(self._lote):02d}"
@@ -537,17 +564,13 @@ class Painel:
         conta |= {"prontos": len(tem), "musicas": len({c.split("V")[0] for c in tem}), "desfazer": None}
         if tem and d.get("salvar"):
             ids = {int(c[1:].split("V")[0]) for c in tem}
-            antes = [(v["musica_id"], v["numero"], v["original"], v["traducao"], v["traducao_origem"]) for i in ids for v in self.banco.versos(i)]
+            antes = {(i, v["numero"]): v for i in ids for v in self.banco.versos(i)}
             self.banco.salvar_traducoes(tem, "auto")
             for i in ids:
                 self._avisar(i)
-
-            def volta():
-                with self.banco.c:
-                    self.banco.c.executemany("UPDATE verso SET traducao = ?4, traducao_origem = ?5 WHERE musica_id = ?1 AND numero = ?2 AND original = ?3", antes)
-                for i in ids:
-                    self._avisar(i)
-            conta["desfazer"] = self._pode_desfazer(volta)
+            mudaram = [(i, v["numero"], v["original"], a["traducao"], a["traducao_origem"], v["traducao"])
+                       for i in ids for v in self.banco.versos(i) for a in [antes[i, v["numero"]]] if v["traducao"] != a["traducao"]]
+            conta["desfazer"] = self._pode_desfazer(lambda: self._destraduzir(mudaram))
         return web.json_response(conta)
 
     def rotas(self):
