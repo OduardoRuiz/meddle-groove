@@ -34,6 +34,16 @@ def chave(titulo, artista):
     return limpo(sem_remaster(titulo)) or limpo(titulo), limpo(artista)
 
 
+def chave_solta(titulo, artista):
+    """Como chave(), também sem o convidado no título."""
+    return chave(re.sub(r"\s*[(\[](?:feat|ft|with|com)\b[^)\]]*[)\]]", "", titulo, flags=re.I) or titulo, artista)
+
+
+def mesma(a, b):
+    """Duas chaves soltas são da mesma música? O artista de uma pode ter a mais a segunda banda."""
+    return a[0] == b[0] and (a[1] == b[1] or bool(a[1] and b[1]) and (a[1].startswith(b[1]) or b[1].startswith(a[1])))
+
+
 def dura_isso(tocou, segundos):
     return DURACAO[0] <= tocou - segundos <= DURACAO[1]
 

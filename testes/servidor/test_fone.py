@@ -19,7 +19,7 @@ from servidor.banco import Banco
 from servidor.canal import Canal
 from servidor.fila import TRADUCAO, Fila
 from servidor.madrugada import Madrugada
-from servidor.servicos import Servicos
+from servidor.servicos import Resultado, Servicos
 from servidor.spotify import FONE, Spotify
 from servidor.web import criar
 
@@ -129,6 +129,40 @@ class TesteFone(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.fone.canal.musica["id"], str(certa))
         self.toca("Under Pressure", "Outra Banda")
         self.assertEqual(self.fone.canal.estado["estado"], "procurando")
+
+    async def test_a_sala_aprende_na_que_veio_do_fone(self):
+        def shazam(titulo, artista, isrc):
+            return Resultado("shazam", 0.0, titulo=titulo, artista=artista, isrc=isrc)
+        m = self.banco.criar_musica("Stay", "Rihanna")
+        r = shazam("Stay (feat. Mikky Ekko)", "Rihanna", "X1")
+        self.assertEqual(self.banco.achar_ou_criar(r), m)
+        self.assertEqual(self.banco.musica(m)["isrc"], "X1")                    # da próxima vez, vai direto pelo código
+        for outra in (shazam("Stay (Live)", "Rihanna", "X2"), shazam("Stay", "Shakespears Sister", "X3")):
+            self.assertNotEqual(self.banco.achar_ou_criar(outra), m)
+        com_som = self.banco.criar_musica("Creep", "Radiohead", isrc="Y1")
+        self.banco.criar_impressao(200, com_som)
+        self.assertIsNone(self.banco.achar(shazam("Creep (feat. Alguém)", "Radiohead", "Y2")))      # a folga é só para quem não tem som
+
+    async def test_codigo_do_shazam(self):
+        fichas = {"Reaper": [("Reaper", "No Vacation", "R1")], "Mind Fields": [("Mind Fields (Audiotree Live)", "No Vacation", "M9"), ("Life in the Field", "Outra", "L1")],
+                  "Repetida": [("Repetida", "No Vacation", "R1")]}
+        pedidas, pode = [], [False]
+
+        async def procurar(titulo, artista):
+            pedidas.append(titulo)
+            if titulo == "Falha":
+                raise OSError("caiu")
+            return fichas[titulo]
+        self.fone.procurar, self.fone.pode = procurar, lambda: pode[0]
+        ids = {t: self.banco.criar_musica(t, "No Vacation") for t in ("Falha", "Repetida", "Mind Fields", "Reaper")}
+        tocou = self.banco.criar_musica("Da sala", "No Vacation")
+        self.banco.tocou(tocou, 1.0, 0, "shazam")
+        self.assertEqual((await self.fone.codigo(), pedidas), (fone.PROCURAR, []))      # Shazam em pausa: não pergunta
+        pode[0] = True
+        self.assertEqual([await self.fone.codigo() for _ in range(5)], [fone.PROCURAR] * 3 + [fone.FALHOU] * 2)      # a que falhou é tentada de novo; as outras, não
+        self.assertEqual(await self.fone.codigo(), fone.PROCURAR)                 # falhou duas vezes: não segura as outras
+        self.assertEqual(pedidas, ["Reaper", "Mind Fields", "Repetida", "Falha", "Falha"])
+        self.assertEqual([self.banco.musica(ids[t])["isrc"] for t in ("Reaper", "Mind Fields", "Repetida")], ["R1", None, None])
 
     async def test_pausa_segura_a_letra_e_depois_descansa(self):
         self.banco.criar_musica("Echoes", "Pink Floyd")

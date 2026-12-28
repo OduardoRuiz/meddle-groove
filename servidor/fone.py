@@ -4,13 +4,12 @@ O ajudante conta o que está tocando (servidor/spotify.py). A tela é a mesma da
 Só trabalha com alguma tela em modo fone: senão, tudo o que se ouve no Spotify entraria na biblioteca e gastaria a cota do Gemini."""
 import asyncio
 import logging
-import re
 import time
 
 from aiohttp import web
 
 from .canal import Canal
-from .ordem import chave
+from .ordem import chave_solta, mesma
 from .servicos import Resultado
 from .spotify import FONE
 
@@ -20,19 +19,15 @@ PAUSA_LONGA = 600    # parada por mais tempo que isto, a tela descansa
 FIRME = 3            # uma música nova só entra na biblioteca depois deste tempo: quem está pulando faixas não a enche
 MUSICA = 1800        # segundos: mais comprido que isto é podcast
 CAPA = 8             # segundos esperando o iTunes
+PROCURAR = 60        # segundos entre uma procura de código e a outra: o Shazam bloqueia quem pergunta demais
+FALHOU = 3600        # segundos de descanso se a procura der erro
 DIFERENCA = 0.25     # segundos: menos que isto não vale avisar a tela
 
 
-def _sem_convidado(titulo):
-    return re.sub(r"\s*[(\[](?:feat|ft|with|com)\b[^)\]]*[)\]]", "", titulo, flags=re.I) or titulo
-
-
-def _chave(titulo, artista):
-    return chave(_sem_convidado(titulo), artista)
-
-
 class Fone:
-    def __init__(self, banco, principal, busca, fila, relogio=time.time):
+    def __init__(self, banco, principal, busca, fila, relogio=time.time, procurar=None, pode=lambda: True):
+        """procurar: função que devolve [(título, artista, código)] do Shazam. pode: se dá para usar o Shazam agora."""
+        self.procurar, self.pode, self._procuradas, self._falhou = procurar, pode, set(), None
         self.banco, self.busca, self.fila, self.relogio = banco, busca, fila, relogio
         self.canal = Canal()
         principal.irmaos.append(self.canal)      # letra, capa e tradução que chegarem depois também vêm para cá
@@ -93,16 +88,31 @@ class Fone:
         self._criando = None
 
     def _achar(self, d):
-        """A mesma música, mesmo que o Shazam escreva diferente: com o convidado no título, ou a segunda banda no artista."""
-        titulo, artista = _chave(d["titulo"], d["artista"])
-        parecida = None
-        for m in self.banco.c.execute("SELECT id, titulo, artista FROM musica ORDER BY id"):
-            t, a = _chave(m["titulo"], m["artista"])
-            if t == titulo and a == artista:
-                return m["id"]
-            if t == titulo and a and artista and (a.startswith(artista) or artista.startswith(a)):
-                parecida = parecida or m["id"]
-        return parecida
+        m = self.banco.achar_solta(d["titulo"], d["artista"])
+        return m and m["id"]
+
+    async def codigo(self):
+        """Guarda o código da gravação de uma música que veio do fone, para a sala achar a mesma quando ela tocar. Devolve quanto esperar até a próxima."""
+        m = next((m for m in self.banco.sem_codigo() if m["id"] not in self._procuradas), None)
+        if not m or not self.pode():
+            return PROCURAR
+        try:
+            achadas = await asyncio.wait_for(self.procurar(m["titulo"], m["artista"]), 30)
+        except Exception as erro:
+            log.warning("fone, código de %s: %r", m["titulo"], erro)
+            if self._falhou == m["id"]:          # duas vezes seguidas: deixa para depois, para não segurar as outras
+                self._procuradas.add(m["id"])
+            self._falhou = m["id"]
+            return FALHOU
+        self._procuradas.add(m["id"])
+        nome = chave_solta(m["titulo"], m["artista"])       # a versão ao vivo tem outro nome, e outro código
+        isrc = next((i for t, a, i in achadas if i and mesma(chave_solta(t, a), nome)), None)
+        log.info("fone, código de %s: %s", m["titulo"], "guardado" if self.banco.guardar_codigo(m["id"], isrc) else "não achei")
+        return PROCURAR
+
+    async def procurar_sempre(self):
+        while self.procurar:
+            await asyncio.sleep(await self.codigo())
 
     async def _criar(self, faixa, d):
         capa = ano = None

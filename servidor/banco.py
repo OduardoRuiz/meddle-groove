@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .letras import sem_remaster
 from .lingua import e_portugues
+from .ordem import chave_solta, mesma
 from .versos import codigo, marca
 
 MIGRACOES = ["""
@@ -124,15 +125,36 @@ class Banco:
         return self._um("SELECT * FROM musica WHERE id = ?", musica_id)
 
     def achar(self, r):
-        """A música de um Resultado, ou None: pelo ISRC, que não muda se o dono corrigir o nome, ou pelo título e artista."""
+        """A música de um Resultado, ou None: pelo ISRC, que não muda se o dono corrigir o nome, ou pelo título e artista.
+        O nome escrito de outro jeito só vale para música sem som aprendido: é a que entrou pelo modo fone e ainda não tocou na sala."""
         return (r.isrc and self._um("SELECT id FROM musica WHERE isrc = ? ORDER BY id", r.isrc)) or self._um(
-            "SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE ORDER BY id", r.titulo.strip(), r.artista.strip())
+            "SELECT id FROM musica WHERE titulo = ? COLLATE NOCASE AND artista = ? COLLATE NOCASE ORDER BY id", r.titulo.strip(), r.artista.strip()) or self.achar_solta(r.titulo, r.artista, sem_som=True)
+
+    def achar_solta(self, titulo, artista, sem_som=False):
+        """A música com esse nome, mesmo que mudem o jeito de escrever, o convidado no título ou a segunda banda no artista. A igual ganha da parecida."""
+        c = chave_solta(titulo, artista)
+        parecidas = [(chave_solta(m["titulo"], m["artista"]) != c, m["id"], m) for m in self.c.execute(
+            "SELECT id, titulo, artista FROM musica" + (" WHERE NOT EXISTS (SELECT 1 FROM impressao WHERE musica_id = musica.id AND pronta = 1)" if sem_som else ""))
+            if mesma(chave_solta(m["titulo"], m["artista"]), c)]
+        return min(parecidas, key=lambda p: p[:2])[2] if parecidas else None
+
+    def sem_codigo(self):
+        """As que entraram pelo modo fone, nunca tocaram na sala e não têm o código da gravação (ISRC)."""
+        return self.c.execute("SELECT id, titulo, artista FROM musica WHERE isrc IS NULL AND NOT EXISTS (SELECT 1 FROM impressao WHERE musica_id = musica.id) "
+                              "AND NOT EXISTS (SELECT 1 FROM historico WHERE musica_id = musica.id) ORDER BY id DESC").fetchall()
+
+    def guardar_codigo(self, musica_id, isrc):
+        """Só se faltar, e se nenhuma outra música já o tiver. Devolve se guardou."""
+        with self.c:
+            return bool(isrc) and self.c.execute("UPDATE musica SET isrc = ?1 WHERE id = ?2 AND isrc IS NULL AND NOT EXISTS (SELECT 1 FROM musica WHERE isrc = ?1)",
+                                                 (isrc, musica_id)).rowcount == 1
 
     def achar_ou_criar(self, r):
         m = self.achar(r)
         if m is None:
             return self.criar_musica(r.titulo, r.artista, ano=r.ano, isrc=r.isrc, disco=r.disco, capa_url=r.capa_url)
         self.completar(m["id"], capa_url=r.capa_url)
+        self.guardar_codigo(m["id"], r.isrc)
         return m["id"]
 
     def completar(self, musica_id, capa=None, duracao=None, capa_url=None):

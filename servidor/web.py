@@ -108,7 +108,7 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         app.add_routes(fila.rotas())
     if fone:
         app.add_routes([web.get("/fone/eventos", eventos_do_fone), *fone.rotas()])
-        tarefas, ao_fechar = (*tarefas, fone.rodar), (fone.fechar, *ao_fechar)
+        tarefas, ao_fechar = (*tarefas, fone.rodar, fone.procurar_sempre), (fone.fechar, *ao_fechar)
     if painel:
         app.add_routes([web.get("/painel", pagina_do_painel), *painel.rotas()])
         ao_fechar = (painel.fechar, *ao_fechar)

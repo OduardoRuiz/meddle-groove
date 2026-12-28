@@ -54,7 +54,8 @@ def ligar(c, copias):
     if not biblioteca:
         logging.warning("sem a biblioteca: falta compilar o meddle_olaf (servidor/olaf/compilar.sh)")
     chaves = Chaves(dados / "servicos-desligados.json")
-    servicos = Servicos([s for s in (biblioteca, Shazam()) if s], c["reconhecimento"]["ordem"], chaves=chaves)
+    shazam = Shazam()
+    servicos = Servicos([s for s in (biblioteca, shazam) if s], c["reconhecimento"]["ordem"], chaves=chaves)
     canal, ouvido = Canal(), Ouvido()
     busca = Busca(banco, canal, dados / "capas", chaves=chaves)
     n = c["madrugada"]
@@ -74,7 +75,7 @@ def ligar(c, copias):
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
                           painel=Painel(banco, canal, dados, escuta, busca, copias=copias, reiniciar=_parar, chaves=chaves,
-                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, fone=Fone(banco, canal, busca, fila), busca=busca, aparelho=lambda: medir(dados), tv=Tv(dados / "tv.json", c["servidor"]["porta"]),
+                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, fone=Fone(banco, canal, busca, fila, procurar=shazam.procurar, pode=lambda: any(s["nome"] == "shazam" and s["estado"] == "ok" for s in servicos.saude())), busca=busca, aparelho=lambda: medir(dados), tv=Tv(dados / "tv.json", c["servidor"]["porta"]),
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

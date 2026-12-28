@@ -41,6 +41,11 @@ class Shazam:
         self._pausa = 900
         return _ler(r)
 
+    async def procurar(self, titulo, artista):
+        """[(título, artista, código da gravação)]. O Shazam não procura mais por nome: a loja da Apple acha a música, e o Shazam dá a ficha."""
+        achadas = await self._abrir().search_tracks_via_itunes(f"{titulo} {artista}", limit=2)
+        return [(f["title"], f["subtitle"], f.get("isrc")) for f in achadas if f.get("title") and f.get("subtitle")]
+
     async def fechar(self):
         if self._http:
             await self._http.close()
