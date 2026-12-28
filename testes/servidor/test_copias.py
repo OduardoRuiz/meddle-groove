@@ -27,7 +27,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
         self.raiz = Path(t.name)
         self.dados, self.outra = self.raiz / "dados", self.raiz / "outro disco"
         for nome, texto in {"dados/capas/1.jpg": "capa um", "dados/app/chave.jks": "chave do app", "dados/impressoes/data.mdb": "sons", "dados/senha-do-painel.json": "senha",
-                            "dados/chave-do-ajudante.txt": "chave", "PROJETO.md": "projeto", "catalogo/catalogo.csv": "discos", "dados/capas/estranho.txt": "não é nosso"}.items():
+                            "dados/chave-do-ajudante.txt": "chave", "dados/playlist.json": "[]", "PROJETO.md": "projeto", "catalogo/catalogo.csv": "discos", "dados/capas/estranho.txt": "não é nosso"}.items():
             a = self.raiz / nome
             a.parent.mkdir(parents=True, exist_ok=True)
             a.write_text(texto)
@@ -65,7 +65,7 @@ class TesteCopias(Base):
         aberto.criar_musica("Nova", "Banda")
         nome = await self.copias.fazer()
         with zipfile.ZipFile(self.copias.arquivo(nome)) as z:
-            self.assertEqual(sorted(z.namelist()), ["app/chave.jks", "capas/1.jpg", "documentos/PROJETO.md", "documentos/catalogo/catalogo.csv", "meddle.db"])
+            self.assertEqual(sorted(z.namelist()), ["app/chave.jks", "capas/1.jpg", "documentos/PROJETO.md", "documentos/catalogo/catalogo.csv", "documentos/dados/playlist.json", "meddle.db"])
             z.extract("meddle.db", self.raiz / "fora")
         b = Banco(self.raiz / "fora" / "meddle.db")
         self.addCleanup(b.fechar)

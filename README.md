@@ -62,6 +62,7 @@ só o texto. No fim o som é apagado; sem nome, sobra um trecho de 20 segundos p
 | `utilidades/` | `playlists.py` monta, no Spotify, uma playlist com os discos do catálogo, para tocar perto do microfone e a biblioteca aprender. `ligar.py` mantém o servidor e o ajudante ligados no PC. `copiar_backups.py` guarda no PC os backups da TV Box. `caixa.sh` instala ou atualiza o servidor numa TV Box com Debian |
 | `STYLE.md` | guia visual e o formato das mensagens entre servidor e telas |
 | `BACKUP.md` | o que o backup automático guarda, como levar as cópias para outro lugar e como restaurar |
+| `REINSTALAR.md` | o passo a passo para quando a caixa, o PC ou o celular quebrar |
 
 ## Créditos e licença
 Reconhecimento de som com o [Olaf](https://github.com/JorenSix/Olaf), de Joren Six (AGPL-3.0). Fontes Fredoka e IBM Plex, com licença em

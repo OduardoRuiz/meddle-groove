@@ -33,7 +33,7 @@ O nome diz a data, a hora e o tipo: `2026-12-27_04-00-12-auto.zip`.
 
 | Tipo | Quando é feito | Quantos ficam | O que tem |
 |---|---|---|---|
-| `auto` | todo dia às 04:00. Se o aparelho estava desligado, uns 2 minutos depois de ligar | 7 | nomes, letras, traduções, curiosidades, histórico, capas, músicas sem nome, documentos fora do Git e a chave que assina o app |
+| `auto` | todo dia às 04:00. Se o aparelho estava desligado, uns 2 minutos depois de ligar | 7 | nomes, letras, traduções, curiosidades, histórico, capas, músicas sem nome, documentos fora do Git, a ordem da playlist e a chave que assina o app |
 | `manual` | botão "Fazer backup agora" | 5 | o mesmo |
 | `antes` | sozinho, antes de cada restauração | 5 | o mesmo |
 | `sons` | uma vez por semana, junto com o das 04:00 | 2 | só o som aprendido das músicas |
@@ -63,13 +63,15 @@ outra_pasta = "D:/Backup Meddle"
 Pode ser outro disco ou uma pasta de rede que já apareça como pasta no aparelho. Se o lugar estiver fora do ar, as cópias seguem quando ele voltar.
 
 ## Restaurar
+O passo a passo para caixa, PC ou celular novo está em `REINSTALAR.md`.
+
 **No mesmo aparelho:** painel, Saúde, Backup, **Restaurar**. O servidor guarda antes uma cópia do momento, para alguns segundos e volta sozinho.
 Se o arquivo estiver estragado, nada muda.
 
 **Em um aparelho novo:**
 1. Instale o projeto e ligue o servidor uma vez.
 2. Ponha em `dados/backups/`, **sem mudar o nome**, o `auto` (ou `manual`) mais novo e o `sons` mais novo.
-3. No painel, crie a senha, abra Saúde e aperte **Restaurar**. Os sons voltam junto, porque o aparelho novo ainda não tem nenhum.
+3. No painel, crie a senha (só dá no próprio aparelho; numa caixa sem tela, veja `REINSTALAR.md`), abra Saúde e aperte **Restaurar**. Os sons voltam junto, porque o aparelho novo ainda não tem nenhum.
    Faça isso antes de tocar música nele: se já houver sons aprendidos ali, os do backup não entram.
 4. Do `.zip`, tire à mão o que o Restaurar não mexe: `documentos/` vai para a pasta do projeto, e `app/` para `dados/app/`.
 5. Copie de novo a chave do ajudante para o PC que traduz.

@@ -27,7 +27,7 @@ GUARDAR = {"auto": 7, "manual": 5, "antes": 5, "sons": 2}       # quantas de cad
 DESCANSO, INSISTIR = 120, 3600             # segundos: depois de ligar, e depois de uma falha
 NOME = re.compile(r"(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)-(auto|manual|antes|sons)\.zip")
 VOLTA = re.compile(r"(capas/\d+(-\d+)?\.(jpg|png)|sem_nome/\d+(-trecho)?\.wav)")     # o que restaurar pode escrever, além do banco e dos sons
-DOCUMENTOS = ("CLAUDE.md", "PROJETO.md", "PASSOS.md", "configuracao.toml", "catalogo/*")
+DOCUMENTOS = ("CLAUDE.md", "PROJETO.md", "PASSOS.md", "configuracao.toml", "catalogo/*", "dados/playlist.json")
 
 
 def _tirar_foto(arquivo, destino):
