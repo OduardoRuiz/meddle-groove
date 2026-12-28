@@ -80,16 +80,13 @@ class TesteCopias(Base):
         self.hora = datetime(2026, 12, 28, 3, 59).timestamp()
         self.assertEqual(self.copias._vencidas(), [])
         self.hora = datetime(2026, 12, 28, 4, 0).timestamp()
-        self.assertEqual(self.copias._vencidas(), ["auto"])
+        self.assertEqual(self.copias._vencidas(), ["auto", "sons"])
         for _ in range(9):
             await self.copias.fazer("auto")
+            await self.copias.fazer("sons")
             self.hora += 86400
-        self.assertEqual((self.tipos().count("auto"), self.tipos().count("sons")), (7, 1))
+        self.assertEqual((self.tipos().count("auto"), self.tipos().count("sons")), (7, 2))
         self.assertEqual(self.copias._vencidas(), ["auto", "sons"])
-        await self.copias.fazer("sons")
-        ultimo = self.hora
-        dias = [d for d in range(1, 9) for self.hora in [ultimo + d * 86400] if "sons" in self.copias._vencidas()]
-        self.assertEqual(dias[0], 7)
 
     async def test_segundo_lugar_fora_do_ar_recebe_depois(self):
         self.outra.write_text("não é pasta")

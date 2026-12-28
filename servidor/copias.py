@@ -1,7 +1,7 @@
 """O backup. Cada cópia é um .zip em dados/backups, que se restaura aqui ou em outro aparelho (é só pôr o arquivo na mesma pasta).
 
 Todo dia às 04:00, ou assim que o servidor ligar depois disso: o banco, as capas, as músicas sem nome e os documentos que não vão para o Git.
-Uma vez por semana, à parte: os sons aprendidos, que são grandes. Se faltarem na hora de restaurar, voltam junto.
+Junto, num arquivo à parte: os sons aprendidos, que são grandes. Se faltarem na hora de restaurar, voltam junto.
 A chave do ajudante e a senha do painel ficam de fora: cada aparelho cria as suas.
 
 Restaurar troca os arquivos com o servidor parado (servidor/__main__.py para, chama aplicar() e liga de novo), para nada na memória ficar velho."""
@@ -22,7 +22,6 @@ from .banco import Banco
 
 log = logging.getLogger(__name__)
 HORA = 4                                   # da madrugada
-SEMANA = 7 * 24 * 3600
 GUARDAR = {"auto": 7, "manual": 5, "antes": 5, "sons": 2}       # quantas de cada tipo ficam
 DESCANSO, INSISTIR = 120, 3600             # segundos: depois de ligar, e depois de uma falha
 NOME = re.compile(r"(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)-(auto|manual|antes|sons)\.zip")
@@ -177,7 +176,7 @@ class Copias:
         if marca > agora:
             marca -= timedelta(days=1)
         return [t for t, vencida in (("auto", ultima.get("auto", 0) < marca.timestamp()),
-                                     ("sons", ultima.get("sons", 0) < marca.timestamp() - SEMANA + 86400 and (self.dados / "impressoes" / "data.mdb").is_file())) if vencida]
+                                     ("sons", ultima.get("sons", 0) < marca.timestamp() and (self.dados / "impressoes" / "data.mdb").is_file())) if vencida]
 
     async def rodar(self, descanso=DESCANSO):
         await asyncio.sleep(descanso)

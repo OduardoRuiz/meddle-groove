@@ -15,7 +15,7 @@ O servidor faz as cópias dele na caixa. O PC que ajuda (`utilidades/copiar_back
 
 **Nesse caso, o backup da casa leva os `.zip` dessas duas pastas**, e não os de `dados/backups/`, que param no dia da mudança.
 
-O `sons` sai uma vez por semana: se o cartão da caixa estragar, os sons aprendidos depois do último precisam ser tocados de novo.
+O `sons` sai todo dia: se o cartão da caixa estragar, só os sons aprendidos depois do último precisam ser tocados de novo.
 
 ## O que copiar
 | | |
@@ -36,7 +36,7 @@ O nome diz a data, a hora e o tipo: `2026-12-27_04-00-12-auto.zip`.
 | `auto` | todo dia às 04:00. Se o aparelho estava desligado, uns 2 minutos depois de ligar | 7 | nomes, letras, traduções, curiosidades, histórico, capas, músicas sem nome, documentos fora do Git, a ordem da playlist e a chave que assina o app |
 | `manual` | botão "Fazer backup agora" | 5 | o mesmo |
 | `antes` | sozinho, antes de cada restauração | 5 | o mesmo |
-| `sons` | uma vez por semana, junto com o das 04:00 | 2 | só o som aprendido das músicas |
+| `sons` | todo dia, logo depois do `auto` | 2 | só o som aprendido das músicas |
 
 - O servidor apaga os mais velhos. Se o backup da casa **espelhar** a pasta (apagar lá o que sumiu aqui), ele guarda só esses. Para ter um
   histórico maior, copie sem apagar e limpe por conta própria.

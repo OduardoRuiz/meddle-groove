@@ -639,7 +639,7 @@ function backup() {
       return '<div class="copia"><span><b>' + maiuscula(quando(c.em)) + '</b><small>' + TIPO[c.tipo] + ', ' + bytes(c.tamanho) + (S.backup.outra_pasta ? c.em_dois ? ', nos dois lugares' : ', só aqui' : '') + '</small></span>' +
         (livre ? '<span class="acoes"><a class="botao" href="/painel/api/backup/' + c.nome + '" download aria-label="Baixar o backup de ' + quando(c.em) + '">Baixar</a><button class="botao" data-ac="pedeVolta" data-n="' + c.nome + '" aria-label="Restaurar o backup de ' + quando(c.em) + '">Restaurar</button></span>' : '') + '</div>' + (livre && restaura === c.nome ? cartaoVolta(c) : '');
     }).join('') + '</div>' : nada('Nenhum backup ainda.', 'O primeiro sai sozinho poucos minutos depois de ligar.')) +
-    (sons ? '<p class="fraco guardado">O som aprendido das músicas é guardado à parte, uma vez por semana. Última vez: ' + quando(sons.em) + ', com ' + bytes(sons.tamanho) + '.</p>' : '') + '</section>';
+    (sons ? '<p class="fraco guardado">O som aprendido das músicas é guardado à parte, todo dia. Última vez: ' + quando(sons.em) + ', com ' + bytes(sons.tamanho) + '.</p>' : '') + '</section>';
 }
 function cartaoVolta(c) {
   return '<div class="certeza" role="group" aria-label="Confirmar restauração"><p><strong>Voltar tudo para ' + quando(c.em) + '?</strong></p><p>O que mudou depois disso sai da biblioteca: músicas novas, letras corrigidas e nomes que você deu. Antes, o sistema guarda um backup de agora, para você poder voltar.</p><p>O servidor para por alguns segundos, e você entra com a senha de novo.</p><div class="acoes"><button class="botao perigo" data-ac="fazVolta">Restaurar</button><button class="botao" data-ac="naoVolta">Cancelar</button></div></div>';
