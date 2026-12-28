@@ -11,14 +11,17 @@ from pathlib import Path
 from unittest import mock
 
 import aiohttp
+import numpy as np
 from aiohttp.test_utils import TestServer
 
 from servidor import assinatura, fone
 from servidor.ajudante import Ajudante
 from servidor.banco import Banco
 from servidor.canal import Canal
+from servidor.celular import Celular
 from servidor.fila import TRADUCAO, Fila
 from servidor.madrugada import Madrugada
+from servidor.ouvido import TAXA, Ouvido
 from servidor.servicos import Resultado, Servicos
 from servidor.spotify import FONE, Spotify
 from servidor.web import criar
@@ -119,6 +122,34 @@ class TesteFone(unittest.IsolatedAsyncioTestCase):
         self.passa(10)
         self.assertEqual(self.musicas(), 0)
         r.close()
+
+    async def test_celular_no_fone_nao_ouve_a_sala(self):
+        ouvido = Ouvido()
+        c, som = Celular(ouvido, no_fone=self.fone.tem), np.full(TAXA, 1000, "<i2").tobytes()
+        c._chegou(som, "1.1.1.1")
+        self.fone.entrou("2.2.2.2")              # outro aparelho no fone: não muda nada
+        c._chegou(som, "1.1.1.1")
+        self.assertEqual((c.manda, len(ouvido.ultimos(60).amostras)), (True, 2 * TAXA))
+        self.fone.entrou("1.1.1.1")
+        c._chegou(som, "1.1.1.1")
+        self.assertEqual((c.manda, c.pausado, c._esperada, len(ouvido.ultimos(60).amostras)), (False, True, 3 * TAXA, 2 * TAXA))
+        self.fone.saiu("1.1.1.1")                # recarregou a página: continua em pausa
+        c._chegou(som, "1.1.1.1")
+        self.assertFalse(c.manda)
+        self.hora += fone.SAIU
+        c._chegou(som, "1.1.1.1")
+        self.assertEqual((c.manda, c._esperada, len(ouvido.ultimos(60).amostras)), (True, 5 * TAXA, TAXA))      # sem juntar com o de antes
+
+    async def test_so_a_tela_no_fone_pausa_e_o_painel_nao(self):
+        painel = await self.sessao.get(self.site.make_url("/fone/eventos?painel=1"))
+        await painel.content.readline()
+        self.assertFalse(self.fone.tem("127.0.0.1"))
+        r = await self.sessao.get(self.site.make_url("/fone/eventos"))
+        await r.content.readline()
+        self.assertTrue(self.fone.tem("127.0.0.1"))
+        r.close()
+        await self.ate(lambda: self.fone._aparelhos["127.0.0.1"] == 0)
+        painel.close()
 
     async def test_sem_tela_no_fone_nada_entra(self):
         self.toca()

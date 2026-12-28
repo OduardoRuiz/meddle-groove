@@ -68,14 +68,15 @@ def ligar(c, copias):
     else:
         quem = Transcritor.achar(c["letra"]), Pesquisa.achar(c["letra"])
     descobridor = biblioteca and Descobridor(banco, biblioteca, servicos, busca, dados / "sem_nome", *quem, chaves=chaves, ordem=ordem.ler(dados / "playlist.json"))
-    celular = Celular(ouvido)
-    microfone = Microfone(ouvido, c["microfone"]["nome"], calado=lambda: celular.manda)
+    fone = Fone(banco, canal, busca, fila, procurar=shazam.procurar, pode=lambda: any(s["nome"] == "shazam" and s["estado"] == "ok" for s in servicos.saude()))
+    celular = Celular(ouvido, no_fone=fone.tem)
+    microfone = Microfone(ouvido, c["microfone"]["nome"], calado=lambda: celular.manda or celular.pausado)
     escuta = Escuta(ouvido, servicos, banco, canal, c["microfone"]["volume_minimo"], lambda: celular.manda or microfone.ligado, busca, aprendiz, descobridor, c["celular"]["volume_minimo"])
     tarefas = [escuta.rodar, copias.rodar, *([microfone.rodar] if c["microfone"]["ligado"] else []), *([aprendiz.rodar, descobridor.rodar] if biblioteca else [])]
     try:
         web.run_app(criar(banco, canal, servicos, dados / "capas", escuta=escuta, tarefas=tarefas, descobridor=descobridor, celular=celular,
                           painel=Painel(banco, canal, dados, escuta, busca, copias=copias, reiniciar=_parar, chaves=chaves,
-                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, fone=Fone(banco, canal, busca, fila, procurar=shazam.procurar, pode=lambda: any(s["nome"] == "shazam" and s["estado"] == "ok" for s in servicos.saude())), busca=busca, aparelho=lambda: medir(dados), tv=Tv(dados / "tv.json", c["servidor"]["porta"]),
+                                                                 testar=lambda nome: testar(nome, servicos, busca, descobridor, fila)), copias=copias, fila=fila, fone=fone, busca=busca, aparelho=lambda: medir(dados), tv=Tv(dados / "tv.json", c["servidor"]["porta"]),
                           ao_fechar=[escuta.fechar, *([descobridor.fechar] if descobridor else []), busca.fechar]), host=c["servidor"]["endereco"], port=c["servidor"]["porta"],
                     shutdown_timeout=3, access_log=None)
     finally:

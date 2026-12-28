@@ -5,6 +5,7 @@ Só trabalha com alguma tela em modo fone: senão, tudo o que se ouve no Spotify
 import asyncio
 import logging
 import time
+from collections import Counter
 
 from aiohttp import web
 
@@ -22,6 +23,7 @@ CAPA = 8             # segundos esperando o iTunes
 VOLTOU = 600         # segundos: a mesma música, retomada antes disto, é a mesma linha do histórico
 PROCURAR = 60        # segundos entre uma procura de código e a outra: o Shazam bloqueia quem pergunta demais
 FALHOU = 3600        # segundos de descanso se a procura der erro
+SAIU = 5             # segundos: a tela que recarrega fecha a ligação e abre outra
 DIFERENCA = 0.25     # segundos: menos que isto não vale avisar a tela
 
 
@@ -34,7 +36,19 @@ class Fone:
         principal.irmaos.append(self.canal)      # letra, capa e tradução que chegarem depois também vêm para cá
         self._d, self._em, self._parou = None, 0.0, None
         self._faixa, self._desde, self._id, self._criando = None, 0.0, None, None
+        self._aparelhos, self._sairam = Counter(), {}      # endereço de quem está com a tela no fone, e a hora em que saiu
         self._toque = None, None, 0.0            # música, linha do histórico e até quando tocou
+
+    def entrou(self, ip):
+        self._aparelhos[ip] += 1
+
+    def saiu(self, ip):
+        self._aparelhos[ip] -= 1
+        self._sairam[ip] = self.relogio()
+
+    def tem(self, ip):
+        """Este aparelho está com a tela em modo fone?"""
+        return self._aparelhos[ip] > 0 or 0 <= self.relogio() - self._sairam.get(ip, float("-inf")) < SAIU
 
     async def receber(self, pedido):
         await self.fila.porta(pedido)

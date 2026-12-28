@@ -28,7 +28,13 @@ def criar(banco, canal, servicos, pasta_capas, sinal=5.0, escuta=None, tarefas=(
         return await avisar(pedido, canal)
 
     async def eventos_do_fone(pedido):
-        return await avisar(pedido, fone.canal)
+        if "painel" in pedido.query:
+            return await avisar(pedido, fone.canal)
+        fone.entrou(pedido.remote)
+        try:
+            return await avisar(pedido, fone.canal)
+        finally:
+            fone.saiu(pedido.remote)
 
     async def avisar(pedido, canal):
         resposta = web.StreamResponse(headers={"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store"})

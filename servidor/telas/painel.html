@@ -454,7 +454,7 @@ function posicaoDe(id) {
 function agora() {
   var m = vivo.musica || fone.musica, e = vivo.estado ? vivo.estado.estado : 'espera', f = fone.musica, noFone = fone.parada ? 'No fone, em pausa' : 'Tocando no fone';
   if (m) return '<section id="agora"><a class="capa" href="#/musica/' + h(m.id) + '">' + capa(m.capa) + '</a><div><div class="estado"><i></i>' + (vivo.musica ? 'Tocando agora' : noFone) + '</div><div class="nome">' + h(m.titulo) + '</div><div class="banda">' + h(m.artista) + '</div>' + (m.disco ? '<div class="onde">' + h(m.disco) + (m.ano ? ' (' + m.ano + ')' : '') + '</div>' : '') + (vivo.musica && f ? '<a class="outra" href="#/musica/' + h(f.id) + '">' + noFone + ': ' + h(f.titulo) + ', ' + h(f.artista) + '</a>' : '') + '</div>' + onda() + '</section>';
-  var t = { ouvindo: ['Ouvindo', 'Som na sala', 'Descobrindo se é música.'], procurando: ['Ouvindo', 'Procurando', 'Tem música. Falta saber qual.'], desconhecida: ['Ouvindo', 'Não sei qual é', 'Se tocar por mais de um minuto, ela aparece em Sem nome.'] }[e] || (vivo.estado && !vivo.estado.microfone ? ['Sem microfone', 'Ninguém ouvindo', 'Abra o app no celular ou ligue o microfone.'] : ['Ouvindo', 'Tudo pronto', 'Coloque um disco para tocar perto do celular.']);
+  var t = { ouvindo: ['Ouvindo', 'Som na sala', 'Descobrindo se é música.'], procurando: ['Ouvindo', 'Procurando', 'Tem música. Falta saber qual.'], desconhecida: ['Ouvindo', 'Não sei qual é', 'Se tocar por mais de um minuto, ela aparece em Sem nome.'] }[e] || (vivo.estado && !vivo.estado.microfone ? ['Sem microfone', 'Ninguém ouvindo', 'Abra o app no celular. No modo fone, o microfone dele fica em pausa.'] : ['Ouvindo', 'Tudo pronto', 'Coloque um disco para tocar perto do celular.']);
   return '<section id="agora"><div>' + vinil() + '</div><div><div class="estado ouve"><i></i>' + t[0] + '</div><div class="nome">' + t[1] + '</div><div class="banda">' + t[2] + '</div></div>' + onda() + '</section>';
 }
 
@@ -700,7 +700,7 @@ function saude() {
   function serv(s, i) { var x = SERVICOS[s.nome]; return linha(x[0], x[1], x[2], estado(s), i, s.nome); }
   var a = S.ajudante || { sem_traducao: 0, sem_curiosidades: 0 }, m = medidas(), daCota = m.filter(function (x) { return x.cota; });
   return '<h1>Saúde e backup</h1><section class="bloco"><h2>Aparelhos</h2><div class="apar">' +
-    ap(!S.microfone ? 'Quem ouve' : S.som_vem_de === 'celular' ? 'Celular' : 'Microfone do computador', quemOuve(), S.microfone ? 'É ele que escuta a sala' : 'Abra o app no celular.') +
+    ap(!S.microfone ? 'Quem ouve' : S.som_vem_de === 'celular' ? 'Celular' : 'Microfone do computador', quemOuve(), S.microfone ? 'É ele que escuta a sala' : 'Abra o app no celular. No modo fone, o microfone dele fica em pausa.') +
     ap('Servidor', ['', 'Ligado há ' + duracao(S.ligado_ha)], plural(S.musicas, 'música', 'músicas') + (S.aparelho ? ' e ' + bytes(S.aparelho.biblioteca) + ' guardados' : '')) +
     ap('PC do Gemini', pcDoGemini(), 'Traduz e procura curiosidades') + '</div>' +
     '<div class="meds">' + m.filter(function (x) { return !x.cota; }).map(med).join('') + '</div></section>' +

@@ -20,8 +20,9 @@ MORTO = 40     # segundos sem som para desistir da ligação. O app desiste ante
 
 
 class Celular:
-    def __init__(self, ouvido):
-        self.ouvido = ouvido
+    def __init__(self, ouvido, no_fone=lambda ip: False):
+        """no_fone: se o aparelho com esse endereço está com a tela em modo fone. Aí o som dele é jogado fora: o dono está no fone, e a sala é só conversa."""
+        self.ouvido, self.no_fone, self.pausado = ouvido, no_fone, False
         self._ultimo = float("-inf")
         self._sessao, self._esperada = None, 0    # número da próxima amostra
         self._ligacao = None
@@ -29,7 +30,7 @@ class Celular:
     @property
     def manda(self):
         """Enquanto for verdade, o microfone do computador fica de fora."""
-        return time.monotonic() - self._ultimo < VOLTA
+        return not self.pausado and time.monotonic() - self._ultimo < VOLTA
 
     def _comecar(self, sessao, inicio):
         """Devolve quantas amostras pular, por já terem chegado."""
@@ -40,8 +41,16 @@ class Celular:
         self._sessao, self._esperada = sessao, inicio
         return 0
 
-    def _chegou(self, dados):
+    def _chegou(self, dados, ip=None):
         self._ultimo = time.monotonic()
+        antes, self.pausado = self.pausado, self.no_fone(ip)
+        if antes != self.pausado:
+            log.info("microfone do celular em pausa: ele está no modo fone" if self.pausado else "microfone do celular de volta")
+        if self.pausado:                          # o que já foi ouvido fica na memória, para a escuta terminar de aprender
+            self._esperada += len(dados) // 2
+            return
+        if antes:
+            self.ouvido.zerar()                   # não juntar o som de antes da pausa com o de agora
         x, hora = np.frombuffer(dados, "<i2").astype(np.float32) / 32768, time.time()
         self._esperada += len(x)
         for i in range(0, len(x), BLOCO):
@@ -72,7 +81,7 @@ class Celular:
                 resto += dados[fora:]
                 inteiro = len(resto) // 2 * 2     # o pedaço pode chegar cortado no meio de uma amostra
                 if inteiro:
-                    self._chegou(resto[:inteiro])
+                    self._chegou(resto[:inteiro], pedido.remote)
                     resto = resto[inteiro:]
         except (asyncio.TimeoutError, ConnectionError, web.HTTPException, OSError):
             pass

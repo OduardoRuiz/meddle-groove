@@ -121,6 +121,7 @@ As fontes ficam **no nosso servidor**, não no Google Fonts: a tela precisa abri
 - **Modo fone** [Decidido 28/12/2026]: um fonezinho, do mesmo tamanho, entre a TV e o ⊘. Um toque e **só esta tela** passa a mostrar o Spotify do computador
   (`/fone/eventos`); o desenho fica aceso em âmbar, no mesmo lugar, e os outros três somem, porque mexem na sala. Outro toque volta. Vale até fechar a página.
   No rodapé, MIC ACTIVE vira HEADPHONES e ANALOG CAPTURE vira SPOTIFY. Parado: NOTHING PLAYING ON SPOTIFY, ou SPOTIFY NOT FOUND ON YOUR PC.
+  Se este celular for o que ouve a sala, o microfone dele fica em pausa enquanto o fone estiver ligado.
   No computador, que usa o desenho da TV, é o único botão, no canto do rodapé. Na TV de verdade ele não existe.
 - Em pé, o rodapé fica à esquerda e só com a duração, sem o número da faixa, para os quatro botões caberem [28/12/2026].
 - **Não é essa** [Decidido 26/12/2026, feito 27/12/2026]: o sinal ⊘, do mesmo tamanho, ao lado do ↻, só com música na tela. O primeiro toque pergunta
