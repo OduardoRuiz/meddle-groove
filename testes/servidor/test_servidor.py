@@ -12,7 +12,7 @@ from servidor import config
 from servidor.banco import Banco
 from servidor.canal import Canal
 from servidor.servicos import EmPausa, Resultado, Servicos
-from servidor.web import criar
+from servidor.web import TELAS, criar
 
 
 class Falso:
@@ -115,6 +115,13 @@ class TesteServidor(unittest.IsolatedAsyncioTestCase):
         s = await (await self.site.get("/saude")).json()
         self.assertEqual((s["musicas"], s["servicos"][0]["estado"]), (1, "nao_instalado"))
         self.assertEqual((await self.site.get("/capas/..%2fm.db")).status, 404)
+
+    async def test_icone_do_iphone(self):
+        """Sem ele, o iPhone mostra a letra M na tela de início."""
+        for pagina in ("index", "painel"):
+            self.assertIn('<link rel="apple-touch-icon" href="/tela/icone.png">', (TELAS / f"{pagina}.html").read_text("utf-8"))
+        r = await self.site.get("/tela/icone.png")
+        self.assertEqual((r.status, r.content_type, (await r.read())[:4]), (200, "image/png", b"\x89PNG"))
 
     async def test_ouvir_de_novo_so_pela_nossa_pagina(self):
         self.assertEqual((await self.site.post("/ouvir")).status, 403)
