@@ -206,7 +206,7 @@ O mesmo das telas, sem o fundo marrom nem o alumínio da proposta antiga.
 | Tela | O que tem |
 |---|---|
 | **Início** | tocando agora, o que espera pelo dono, o que tocou hoje, resumo da saúde |
-| **Discos** | capas em grade, busca por disco, banda ou música, filtro "Com pendência" |
+| **Discos** | busca por disco, banda ou música; embaixo dela, "Álbuns" (capas em grade) ou "Artistas" (lista em ordem alfabética, com quantos álbuns e músicas; quem tem mais de um álbum abre a página dele). O aparelho lembra a escolha |
 | **Disco aberto** | faixas por lado: duração, letra, tradução e quanto do som foi guardado |
 | **Histórico** | por dia e hora, com quem reconheceu; filtro "Só sem nome" |
 | **Música** | letra com tempo e tradução, curiosidades com fonte, anterior e próxima |
