@@ -17,12 +17,14 @@ from .versos import codigo
 log = logging.getLogger(__name__)
 TRADUCAO, CURIOSIDADES = "tradução", "curiosidades"
 COTA = "/ajudante/cota"
+CAPA = "/ajudante/capa"
 VIVO = "/ajudante/vivo"
 COTA_VELHA = 1800    # segundos: depois disso, o número já não diz nada
 ESPERA = 25          # segundos que a ligação do ajudante fica aberta quando não há nada para fazer
 COM_ELE = 400        # segundos para o ajudante responder. Depois disso, a música volta para a fila
 TENTAR_DE_NOVO = (60, 600, 3600, 6 * 3600, 24 * 3600)     # segundos, a cada falha da mesma música
 TAMANHO = 500        # letras, no máximo, por verso traduzido
+SEM_CAPA = 7 * 24 * 3600   # o Spotify também não tem a capa: procura de novo depois de uma semana
 NADA = 30 * 24 * 3600     # não achou curiosidade nenhuma: procura de novo depois de um mês
 
 
@@ -31,8 +33,9 @@ def _nomes(m):
 
 
 class Fila:
-    def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0, chaves=None, madrugada=None):
-        """madrugada: servidor/madrugada.py. Sem ela, tudo sai assim que aparece."""
+    def __init__(self, banco, canal, pasta, relogio=time.time, olhar=2.0, chaves=None, madrugada=None, busca=None):
+        """madrugada: servidor/madrugada.py. Sem ela, tudo sai assim que aparece. busca: quem baixa as capas que o PC achar."""
+        self.busca, self._capas = busca, {}       # {música: hora em que a capa pode ser pedida de novo}
         self.madrugada, self._pedidos = madrugada, {}
         self.chaves = chaves or Chaves()
         self.banco, self.canal, self.relogio, self.olhar = banco, canal, relogio, olhar
@@ -42,7 +45,7 @@ class Fila:
 
     def rotas(self):
         return [web.get("/ajudante/traducao", self.entregar), web.get("/ajudante/pedido", self.entregar), web.get("/ajudante/descobrir", self.entregar_descoberta), web.post("/ajudante/resposta", self.receber),
-                web.post(COTA, self.receber_cota), web.post(VIVO, self.vivo)]
+                web.get(CAPA, self.entregar_capa), web.post(CAPA, self.receber_capa), web.post(COTA, self.receber_cota), web.post(VIVO, self.vivo)]
 
     def ligado(self):
         return self.relogio() - self._visto < ESPERA * 2
@@ -114,6 +117,38 @@ class Fila:
             p["volta"].set_exception(OSError(f"no PC: {str(d['erro'])[:200]}")) if "erro" in d else p["volta"].set_result(d["achado"])
             return 1
         return 0
+
+    # --- a capa que o iTunes não tem ---
+    async def entregar_capa(self, pedido):
+        await self.porta(pedido)
+        fim = time.monotonic() + ESPERA
+        while self.busca and time.monotonic() < fim and pedido.transport and not pedido.transport.is_closing():
+            if m := next((m for m in self.banco.sem_capa() if self._capas.get(m["id"], 0) <= self.relogio()), None):
+                self._capas[m["id"]] = self.relogio() + COM_ELE
+                return self.responder(pedido, {"musica": m["id"], "nomes": _nomes(m)})
+            await asyncio.sleep(self.olhar)
+        return self.responder(pedido)
+
+    async def receber_capa(self, pedido):
+        """url vazio: o Spotify não tem."""
+        await self.porta(pedido)
+        try:
+            d = await pedido.json()
+            id_, nomes, url = int(d["musica"]), d["nomes"], d["url"] and str(d["url"])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest() from None
+        m, salvos = self.banco.musica(id_), 0
+        if not url:
+            self._capas[id_] = self.relogio() + SEM_CAPA
+        elif self.busca and m and _nomes(m) == nomes and not m["capa"]:      # o dono pode ter apagado, corrigido o nome ou posto uma capa
+            try:
+                salvos = int(await self.busca.por_capa(id_, url))
+            except Exception as erro:
+                log.warning("capa da música %s: %r. Tento de novo mais tarde", id_, erro)
+        if salvos:
+            self.canal.atualizar_musica(self.banco.mensagem_musica(id_))
+            log.info("capa do Spotify: %s, %s", m["titulo"], m["artista"])
+        return self.responder(pedido, {"salvos": salvos})
 
     async def vivo(self, pedido):
         """Com todos os canais ocupados, é por aqui que se sabe que o PC continua ligado."""

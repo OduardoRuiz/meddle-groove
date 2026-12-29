@@ -46,6 +46,8 @@ outro: ele se liga ao servidor, espera música nova e devolve a tradução. Ver 
 **Modo fone:** o botão do fone, na tela, troca só aquele aparelho para a letra do que o Spotify toca no computador, sem mexer na TV nem no microfone.
 O ajudante pergunta ao Windows o que está tocando, sem senha nem conta do Spotify. Precisa do Windows e do app do Spotify.
 
+**Capas:** vêm do iTunes. A que ele não tem, o ajudante procura no Spotify, se o PC tiver o acesso criado por `utilidades/playlists.py entrar`.
+
 A biblioteca que aprende precisa do programa `meddle_olaf`, compilado por `servidor/olaf/compilar.sh`. Sem ele, o reconhecimento pelo Shazam continua, mas nada é aprendido
 nem guardado.
 

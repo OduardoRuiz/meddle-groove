@@ -138,6 +138,10 @@ class Banco:
             if mesma(chave_solta(m["titulo"], m["artista"]), c)]
         return min(parecidas, key=lambda p: p[:2])[2] if parecidas else None
 
+    def sem_capa(self):
+        """As que o iTunes não tem. As que têm endereço de capa ainda vão ser baixadas dele."""
+        return self.c.execute("SELECT id, titulo, artista, disco, ano FROM musica WHERE capa IS NULL AND capa_url IS NULL ORDER BY id DESC").fetchall()
+
     def sem_codigo(self):
         """As que entraram pelo modo fone, nunca tocaram na sala e não têm o código da gravação (ISRC)."""
         return self.c.execute("SELECT id, titulo, artista FROM musica WHERE isrc IS NULL AND NOT EXISTS (SELECT 1 FROM impressao WHERE musica_id = musica.id) "

@@ -18,6 +18,7 @@ from pathlib import Path
 import aiohttp
 
 from . import assinatura, config
+from .capas import CAPA, Capas
 from .curioso import abrir_todas, curiosidades
 from .descobridor import Pesquisa, Transcritor, rodar_programa
 from .fila import COTA, CURIOSIDADES, ESPERA, TRADUCAO, VIVO
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 DESCOBRIR = "/ajudante/descobrir"     # o servidor da TV Box pede para ouvir a letra e pesquisar o nome
 CAMINHOS = ("/ajudante/traducao", "/ajudante/pedido", DESCOBRIR)     # ao mesmo tempo; a primeira só traduz, e só a segunda procura curiosidades: uma música por vez
 PAUSA, PAUSA_MAXIMA = 15, 1800      # segundos depois de um erro. Dobra a cada erro seguido, para não gastar cota à toa
+SEM_SPOTIFY = 1800                  # segundos sem procurar capas depois que o Spotify recusa ou pede para esperar
 VER_COTA = 300                      # segundos entre duas olhadas na cota. Olhar não gasta
 ESQUEMA = json.dumps({"type": "object", "properties": {"versos": {"type": "array", "items": {
     "type": "object", "properties": {"id": {"type": "string"}, "pt": {"type": "string"}}, "required": ["id", "pt"]}}}, "required": ["versos"]})
@@ -90,10 +92,10 @@ class Registro:
 
 
 class Ajudante:
-    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas, cota=None, transcritor=None, spotify=None):
-        """cota: função que devolve o que ler_cota devolve. spotify: servidor/spotify.py, para o modo fone."""
+    def __init__(self, servidor, chave, rodar, registro, pausa=PAUSA, abrir=abrir_todas, cota=None, transcritor=None, spotify=None, capas=None):
+        """cota: função que devolve o que ler_cota devolve. spotify: servidor/spotify.py, para o modo fone. capas: servidor/capas.py."""
         self.servidor, self.chave, self.rodar, self.registro, self.pausa = servidor.rstrip("/"), chave, rodar, registro, pausa
-        self.abrir, self.cota, self.transcritor, self.spotify, self._ligado = abrir, cota, transcritor, spotify, None
+        self.abrir, self.cota, self.transcritor, self.spotify, self.capas, self._ligado = abrir, cota, transcritor, spotify, capas, None
 
     def _situacao(self, ligado, motivo=""):
         if ligado != self._ligado:
@@ -158,6 +160,27 @@ class Ajudante:
             self._situacao(False, str(erro) or type(erro).__name__)
             return False
 
+    async def uma_capa(self, sessao):
+        """Devolve quantos segundos esperar antes da próxima."""
+        try:
+            if not (d := await self._falar(sessao, "GET", CAPA, espera=ESPERA + 15)):
+                return 0
+        except Exception:
+            return self.pausa                 # os outros canais já avisam que a ligação caiu
+        m = d["nomes"]
+        try:
+            url = await asyncio.to_thread(self.capas.procurar, m)
+        except Exception as erro:             # o servidor não recebe resposta, e pede esta de novo mais tarde
+            log.warning("capa de %s no Spotify: %s. Volto a procurar capas em %d min", m["titulo"], erro, SEM_SPOTIFY // 60)
+            return SEM_SPOTIFY
+        try:
+            salvos = (await self._falar(sessao, "POST", CAPA, {"musica": d["musica"], "nomes": m, "url": url}))["salvos"]
+            log.info("%s, capa: %s", m["titulo"], salvos if url else "o Spotify também não tem")
+        except Exception as erro:
+            log.warning("não consegui mandar a capa de %s: %r", m["titulo"], erro)
+            return self.pausa
+        return 0
+
     async def mandar_cota(self, sessao):
         """Se não der, a tela de Saúde só fica sem o número: não atrapalha o trabalho."""
         try:
@@ -180,6 +203,10 @@ class Ajudante:
                     pass                  # os canais já avisam que a ligação caiu
                 await asyncio.sleep(ESPERA)
 
+        async def ver_capas(sessao):
+            while self.capas:
+                await asyncio.sleep(await self.uma_capa(sessao))
+
         async def um(sessao, caminho):
             erros = 0                     # de cada canal: um que vai bem não apaga os erros do outro
             while True:
@@ -192,7 +219,7 @@ class Ajudante:
                     await asyncio.sleep(min(self.pausa * 2 ** min(erros - 1, 10), PAUSA_MAXIMA) if self._ligado else self.pausa)
         async with aiohttp.ClientSession() as sessao:
             fone = [self.spotify.contar(lambda d: self._falar(sessao, "POST", FONE, d, espera=5))] if self.spotify else []
-            await asyncio.gather(ver_cota(sessao), vivo(sessao), *fone, *(um(sessao, c) for c in CAMINHOS))
+            await asyncio.gather(ver_cota(sessao), vivo(sessao), ver_capas(sessao), *fone, *(um(sessao, c) for c in CAMINHOS))
 
 
 def main():
@@ -215,7 +242,8 @@ def main():
         asyncio.run(Ajudante(c["ajudante"]["servidor"] or f"http://127.0.0.1:{c['servidor']['porta']}", assinatura.ler(arquivo), rodar,
                              Registro(c["servidor"]["dados"] / "registro-agy"),
                              abrir=lambda links: abrir_todas(links, c["ajudante"]["contato"]), cota=cota, transcritor=Transcritor.achar(c["letra"]),
-                             spotify=Spotify(comando) if (comando := chamada()) else None).rodar_sempre())
+                             spotify=Spotify(comando) if (comando := chamada()) else None,
+                             capas=Capas.achar(c["servidor"]["dados"] / "spotify")).rodar_sempre())
     except KeyboardInterrupt:
         pass
 

@@ -60,7 +60,7 @@ def ligar(c, copias):
     busca = Busca(banco, canal, dados / "capas", chaves=chaves)
     n = c["madrugada"]
     madrugada = Madrugada(dados / "madrugada.json", n["hora"], n["ate"], {TRADUCAO: n["traducoes"]}, n["cota_minima"]) if n["ligada"] else None
-    fila = Fila(banco, canal, dados, chaves=chaves, madrugada=madrugada)
+    fila = Fila(banco, canal, dados, chaves=chaves, madrugada=madrugada, busca=busca)
     if "letra" not in c["reconhecimento"]["ordem"]:
         quem = None, None
     elif c["letra"]["no_pc"]:

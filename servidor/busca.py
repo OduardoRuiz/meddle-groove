@@ -17,7 +17,7 @@ ITUNES = "https://itunes.apple.com/search"
 QUEM = {"User-Agent": "leitor-de-letras/0.1"}
 INTERVALO = 3                     # a LRCLIB bloqueia quem pede rápido demais
 DE_NOVO = 7 * 24 * 3600           # letra que não existia: procurar outra vez depois de uma semana
-CAPAS = (".mzstatic.com", ".shazam.com")
+CAPAS = (".mzstatic.com", ".shazam.com", ".scdn.co")     # iTunes, Shazam e Spotify
 TAMANHO_MAXIMO = 5_000_000
 
 
@@ -102,7 +102,7 @@ class Busca:
                     self.canal.atualizar_musica(self.banco.mensagem_musica(musica_id))
             except Exception as erro:
                 log.warning("%s da música %s: %r. Tento de novo na próxima escuta", o_que, musica_id, erro)
-        await asyncio.gather(*([tentar("capa", self._capa(musica_id, capa))] if capa else []),
+        await asyncio.gather(*([tentar("capa", self.por_capa(musica_id, capa))] if capa else []),
                              *([tentar("letra", self._letra(musica_id))] if letra else []))
 
     async def baixar_capa(self, url):
@@ -121,7 +121,7 @@ class Busca:
         parcial.write_bytes(dados)
         parcial.replace(self.pasta / nome)
 
-    async def _capa(self, musica_id, url):
+    async def por_capa(self, musica_id, url):
         dados, tipo = await self.baixar_capa(url)
         nome = f"{musica_id}.{tipo}"
         self.guardar_capa(nome, dados)

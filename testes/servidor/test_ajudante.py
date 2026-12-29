@@ -10,10 +10,12 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from servidor import assinatura, curioso, fila, no_pc
+from servidor import ajudante, assinatura, curioso, fila, no_pc
 from servidor.ajudante import Ajudante, Registro, ler_cota
 from servidor.banco import Banco
+from servidor.busca import Busca
 from servidor.canal import Canal
+from servidor.capas import escolher
 from servidor.descobridor import Adiar
 from servidor.servicos import Servicos
 from servidor.fila import CURIOSIDADES, TRADUCAO, Fila
@@ -81,6 +83,69 @@ class TesteAjudante(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.fila.saude()["cota"])
         async with aiohttp.ClientSession() as s:          # sem a chave, ninguém muda o número
             self.assertEqual((await s.post(self.site.make_url(fila.COTA), json={})).status, 403)
+
+    # --- a capa que o iTunes não tem ---
+    async def test_capa_do_spotify(self):
+        baixadas, procuradas = [], []
+
+        async def pegar(url, parametros=None):
+            baixadas.append(url)
+            return 200, b"\xff\xd8\xff uma foto"
+
+        class Capas:
+            def procurar(self, m):
+                procuradas.append(m["titulo"])
+                return {"Tem": "https://i.scdn.co/image/a", "Estranha": "https://outro.exemplo/a"}.get(m["titulo"])
+        ids = {t: self.banco.criar_musica(t, "Banda", **r) for t, r in (("Tem", {}), ("Estranha", {}), ("Não tem", {}), ("Já tem", {"capa": "9.jpg"}), ("Do iTunes", {"capa_url": "https://a.mzstatic.com/a.jpg"}))}
+        self.fila.busca, self.ajudante.capas = Busca(self.banco, self.canal, self.pasta / "capas", pegar=pegar), Capas()
+        await self.ligar()
+        await self.ate(lambda: self.banco.musica(ids["Tem"])["capa"])
+        self.assertEqual(self.banco.musica(ids["Tem"])["capa"], f"{ids['Tem']}.jpg")
+        self.assertTrue((self.pasta / "capas" / f"{ids['Tem']}.jpg").is_file())
+        await asyncio.sleep(0.2)
+        self.assertEqual((sorted(procuradas), baixadas), (["Estranha", "Não tem", "Tem"], ["https://i.scdn.co/image/a"]))      # uma vez cada
+        self.hora += fila.COM_ELE + 1
+        await self.ate(lambda: procuradas.count("Estranha") == 2)       # a que não baixou volta; a que não existe espera uma semana
+        self.assertEqual(procuradas.count("Não tem"), 1)
+        self.hora += fila.SEM_CAPA
+        await self.ate(lambda: procuradas.count("Não tem") == 2)
+
+    async def test_capa_nao_passa_por_cima_do_dono(self):
+        m = self.banco.criar_musica("Tem", "Banda")
+        self.fila.busca = Busca(self.banco, self.canal, self.pasta / "capas", pegar=None)
+
+        laco = asyncio.get_running_loop()
+
+        async def corrigir():
+            self.banco.corrigir_nome(m, "Outro nome", "Banda", None, None)
+
+        class Capas:
+            def procurar(_, d):                  # roda em outro fio, e o banco é deste
+                asyncio.run_coroutine_threadsafe(corrigir(), laco).result(5)
+                return "https://i.scdn.co/image/a"
+        self.ajudante.capas = Capas()
+        async with aiohttp.ClientSession() as s:
+            self.assertEqual(await self.ajudante.uma_capa(s), 0)
+        self.assertIsNone(self.banco.musica(m)["capa"])
+
+    async def test_spotify_recusa_e_o_resto_continua(self):
+        class Capas:
+            def procurar(self, m):
+                raise OSError("espere 10 min")
+        m = self.musica("Harbour")
+        self.fila.busca, self.ajudante.capas = object(), Capas()
+        async with aiohttp.ClientSession() as s:
+            self.assertEqual(await self.ajudante.uma_capa(s), ajudante.SEM_SPOTIFY)
+        await self.ligar()
+        await self.ate(lambda: all(self.traducoes(m)))
+
+    def test_escolhe_a_edicao_certa(self):
+        def faixa(nome, artistas, disco, url, tipo="album"):
+            return {"name": nome, "artists": [{"name": a} for a in artistas], "album": {"name": disco, "album_type": tipo, "images": [{"width": 64, "url": "p"}, {"width": 640, "url": url}]}}
+        faixas = [faixa("Mar (Ao Vivo)", ["Banda"], "Show", "vivo"), faixa("Mar", ["Outra"], "Disco", "outra"), faixa("Mar", ["Banda"], "Coletânea", "coletanea", "compilation"),
+                  faixa("Mar", ["Convidado", "Banda"], "Single", "single", "single"), faixa("Mar (feat. X)", ["Banda"], "Disco", "disco")]
+        m = {"titulo": "Mar", "artista": "banda", "disco": "DISCO"}
+        self.assertEqual([escolher(m, faixas), escolher(m | {"disco": None}, faixas[:4]), escolher(m, faixas[:2])], ["disco", "single", None])
 
     # --- o que a TV Box pede para achar o nome de uma música ---
     async def test_a_letra_e_ouvida_e_pesquisada_no_pc(self):
